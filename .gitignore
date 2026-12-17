@@ -1,0 +1,42 @@
+# ---- 依赖与随程序带的二进制（体积大，留在工作区、不入库；重建方式见 DESIGN.md） ----
+node_modules/
+vendor/ide/code-server/
+vendor/ide/langpack/
+vendor/vscodium/vscodium-master/
+# ---- 内置 AI 引擎 Mimo-Code：源码入库，本地依赖与便携 bun 不入库 ----
+Mimo-Code/tools/
+Mimo-Code/node_modules/
+
+# ---- 运行时产物 ----
+_install_cache/
+*.log
+state.json
+*.tmp
+*.bak
+
+# ---- 仅根目录主 README 入库（介绍功能）；其他 README / readme 素材是本地调试文档，不上传 ----
+README*.md
+readme*.md
+!/README.md
+Mimo-Code/assets/readme/
+# ---- MiMo-Code 完整上游源码：其 README/宣传素材允许入库（2026-12-16 用户） ----
+!/Mimo-Code/README*.md
+!/Mimo-Code/readme*.md
+!/Mimo-Code/**/README*.md
+!/Mimo-Code/**/readme*.md
+!/Mimo-Code/assets/readme/
+# ---- 上传/调试说明只留本机，不进仓库（2026-12-16 用户） ----
+/UPLOAD.md
+
+# ---- 项目记忆（本地维护，不入库） ----
+MEM/
+
+# ---- 宣传网站（目录内使用独立 Git 仓库） ----
+/宣传/
+
+# ---- 系统/编辑器 ----
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/

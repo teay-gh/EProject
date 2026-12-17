@@ -1,0 +1,54 @@
+{
+  "nameShort": "EProject VSCodium",
+  "nameLong": "EProject VSCodium",
+  "applicationName": "vscodium",
+  "dataFolderName": ".eproject-vscodium",
+  "win32MutexName": "eproject_vscodium",
+  "serverApplicationName": "eproject-vscodium",
+  "serverDataFolderName": ".eproject-vscodium",
+  "quality": "stable",
+  "updateUrl": "",
+  "webUrl": "",
+  "webEndpointUrlTemplate": "",
+  "target": "user",
+  "defaultProfile": {
+    "name": "Default",
+    "contents": {
+      "workbench.colorTheme": "Default Dark Modern",
+      "locale": "zh-cn",
+      "chat.disableAIFeatures": true,
+      "chat.agent.enabled": false,
+      "chat.commandCenter.enabled": false,
+      "workbench.secondarySideBar.defaultVisibility": "hidden",
+      "workbench.startupEditor": "none",
+      "github.copilot.enable": { "*": false },
+      "github.copilot.editor.enableAutoCompletions": false
+    }
+  },
+  "extensionsGallery": {
+    "serviceUrl": "https://open-vsx.org/vscode/gallery",
+    "itemUrl": "https://open-vsx.org/vscode/item",
+    "latestUrlTemplate": "https://open-vsx.org/vscode/gallery/{publisher}/{name}/latest",
+    "controlUrl": "https://raw.githubusercontent.com/EclipseFdn/publish-extensions/refs/heads/master/extension-control/extensions.json",
+    "nlsBaseUrl": "",
+    "publisherUrl": "",
+    "resourceUrlTemplate": "https://open-vsx.org/vscode/unpkg/{publisher}/{name}/{version}/{path}"
+  },
+  "extensionEnabledApiProposals": {},
+  "checksums": {},
+  "removeTelemetryMachineId": true,
+  "linkProtectionTrustedDomains": [
+    "https://open-vsx.org"
+  ],
+  "documentationUrl": "https://github.com/VSCodium/vscodium",
+  "reportIssueUrl": "https://github.com/VSCodium/vscodium/issues",
+  "licenseUrl": "https://github.com/VSCodium/vscodium/blob/master/LICENSE",
+  "twitterUrl": "",
+  "requestFeatureUrl": "",
+  "showTelemetryOptOut": false,
+  "enableTelemetry": false,
+  "enableCrashReporter": false,
+  "welcomePage": {
+    "featuredExtensions": []
+  }
+}

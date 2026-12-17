@@ -1,0 +1,1334 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self' blob: data: http://127.0.0.1:* http://localhost:*; frame-src 'self' http://127.0.0.1:* http://localhost:*" />
+  <title>EProject Beta V0.1</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <header id="titlebar">
+      <div class="titlebar-left">
+        <span class="app-mark">E</span>
+        <nav class="app-menus">
+          <button class="menu-btn" data-menu="file">文件</button>
+          <button class="menu-btn" data-menu="edit">编辑</button>
+          <button class="menu-btn" data-menu="view">查看</button>
+          <button class="menu-btn" data-menu="go">转到</button>
+          <button class="menu-btn" data-menu="more">…</button>
+        </nav>
+
+      </div>
+      <div class="titlebar-center">
+        <div class="command-center" id="command-center" title="快速打开 (Ctrl+P)">
+          <span class="cc-nav">‹</span>
+          <span class="cc-nav">›</span>
+          <span id="command-center-text">搜索项目 / 文件…</span>
+        </div>
+      </div>
+      <div class="titlebar-right">
+        <button class="win-btn" id="btn-min" title="最小化">—</button>
+        <button class="win-btn" id="btn-max" title="最大化"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g class="wm-max" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="5.52" y="5.52" width="12.97" height="12.97" rx="4"/></g><g class="wm-restore" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9.2 6.19H12.63a5.19 5.19 0 0 1 5.19 5.19v4.6"/><rect x="6.19" y="8.48" width="9.34" height="9.34" rx="2.9"/></g></svg></button>
+        <button class="win-btn close" id="btn-close" title="关闭">✕</button>
+      </div>
+      <div id="app-menu" class="app-menu hidden"></div>
+    </header>
+
+    <div id="main-row">
+      <nav id="activitybar">
+        <button class="activity-btn active" data-view="workspace" title="双栏工作区">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M3 4h8v16H3V4zm10 0h8v7h-8V4zm0 9h8v7h-8v-7z"/></svg>
+          <span class="activity-label">工作区</span>
+        </button>
+        <button class="activity-btn" data-view="ai" title="AI Agent（MiMoCode，源码在 Mimo-Code/）">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 2l1.9 5.1L19 9l-5.1 1.9L12 16l-1.9-5.1L5 9l5.1-1.9L12 2zm6 12l.95 2.55L21.5 17.5l-2.55.95L18 21l-.95-2.55L14.5 17.5l2.55-.95L18 14zM6 14l.8 2.2L9 17l-2.2.8L6 20l-.8-2.2L3 17l2.2-.8L6 14z"/></svg>
+          <span class="activity-label">AI</span>
+        </button>
+        <button class="activity-btn" data-view="search" title="搜索（硬件 + 软件文本）">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M10 3a7 7 0 015.6 11.2l4.6 4.6-1.4 1.4-4.6-4.6A7 7 0 1110 3zm0 2a5 5 0 100 10 5 5 0 000-10z"/></svg>
+          <span class="activity-label">搜索</span>
+        </button>
+        <button class="activity-btn" data-view="projects" title="项目管理">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M3 5h6l2 2h10v12H3V5zm2 3v10h14V9H5z"/></svg>
+          <span class="activity-label">项目</span>
+        </button>
+        <button class="activity-btn" data-view="logs" title="串口">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M4 5h16v2H4V5zm0 4h12v2H4V9zm0 4h16v2H4v-2zm0 4h12v2H4v-2z"/></svg>
+          <span class="activity-label">串口</span>
+        </button>
+        <button class="activity-btn" data-view="debug" title="调试（多合一上位机：Zookee 串口 / Scopy M2K）">
+          <!-- 用户 2026-09-28：只要「一条直线 + 一个尖朝上 + 一个尖朝下」（两个尖） -->
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12 L7.5 12 L9.8 5.5 L12.4 18.5 L14.7 12 L22 12"/></svg>
+          <span class="activity-label">调试</span>
+        </button>
+        <!-- 用户 2026-12-12：删掉「收起」按钮；改为当前视图的图标双击收起（见 wire()）。 -->
+                <div class="activity-spacer"></div>
+        <button class="activity-btn" data-view="settings" title="设置">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96a7.03 7.03 0 00-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1112 8.4a3.6 3.6 0 010 7.2z"/></svg>
+          <span class="activity-label">设置</span>
+        </button>
+      </nav>
+
+      <!-- 导航栏收起后的左缘热区：鼠标移上去出 ▸ 小药丸（跟着鼠标上下走），点它展开（2026-10-26） -->
+      <div class="nav-hint" id="nav-hint">
+        <button type="button" class="nav-hint-pill" id="btn-nav-expand" title="展开导航栏">▸</button>
+      </div>
+
+      <aside id="sidebar">
+        <div class="sidebar-header">
+          <span id="sidebar-title">项目</span>
+          <div class="sidebar-actions">
+            <button id="btn-new-project" class="icon-btn" title="新建项目">＋</button>
+            <!-- 用户 2026-09-29：「导出和导入台账的功能先删除」—— 这里两个按钮（⤓ 导入 / ⤒ 导出）先摘掉。
+                 实现代码都留着（app.js 的 #btn-export/#btn-import 处理、主进程 store.exportAll/importAll 的 IPC），
+                 连同文件菜单里的「导入台账…/导出台账…」也一并注释掉了；要恢复就取消下面两行与那两条菜单项的注释。 -->
+            <!-- <button id="btn-import" class="icon-btn" title="导入">⤓</button> -->
+            <!-- <button id="btn-export" class="icon-btn" title="导出">⤒</button> -->
+          </div>
+        </div>
+        <div class="sidebar-search">
+          <input id="search-input" type="search" placeholder="搜索项目 / 原理图 / PCB / 软件内容" />
+        </div>
+        <div id="global-results" class="global-results hidden"></div>
+        <div class="filter-row" id="filter-row">
+          <button class="filter-chip active" data-status="all">全部</button>
+          <button class="filter-chip" data-status="active">进行中</button>
+          <button class="filter-chip" data-status="done">完成</button>
+        </div>
+        <div id="project-list" class="project-list"></div>
+        <div class="sidebar-footer"><span id="project-count">0 个项目</span></div>
+
+        <div id="sidebar-search-panel" class="hidden">
+          <div class="sidebar-search">
+            <input id="sv-input" type="search" placeholder="搜索硬件与软件文本…" />
+          </div>
+          <div class="search-scope" id="sv-range">
+            <span class="sv-cap">范围</span>
+            <button class="filter-chip active" data-range="project" title="整个项目：当前项目的全部硬件工程与软件工程">项目</button>
+            <button class="filter-chip" data-range="workspace" title="当前工程：当前打开的硬件工程 + 软件工程">工程</button>
+            <button class="filter-chip" data-range="file" title="当前文件：当前打开的图纸 / PCB / 软件文件">文件</button>
+          </div>
+          <div class="search-scope" id="sv-scope">
+            <span class="sv-cap">来源</span>
+            <button class="filter-chip" data-scope="hw">硬件</button>
+            <button class="filter-chip" data-scope="sw">软件</button>
+            <button class="filter-chip active" data-scope="all">全部</button>
+          </div>
+          <div class="form-sub" id="sv-status-row">
+            <span id="sv-status"></span>
+          </div>
+          <div id="sv-results" class="global-results search-view-results"></div>
+        </div>
+
+<!-- AI Agent（MiMoCode 引擎）：引擎由主进程托管，聊天请求经 IPC 代理（CORS）。
+             这是「左侧那份」AI 窗口；右侧那份是它的克隆（#sidebar-ai-right）。 -->
+        <div id="sidebar-ai" class="hidden" data-ai-side="left">
+          <!-- 顶栏：状态点 | ⇄ 换到右侧 | （弹性空） | AI 窗口弹窗 | ＋新对话
+               （2026-12-15 用户：删掉 AI 侧边栏的设置，设置只能进 AI 窗口里） -->
+          <div class="ai-topbar">
+            <span class="ai-dot" id="ai-dot" data-state="off"></span>
+            <!-- 用户 2026-09-29：「AI 的另一边栏打开后需要有关闭按钮，这个按钮放在设置图标旁边」。
+                 按钮写在这里（左栏那份，= 右侧克隆的源），但只在**右侧**那份显示 ——
+                 CSS 里 #sidebar-ai #btn-ai-close-dock{display:none}，与 ⇄ 只在左侧显示正好镜像。
+                 位置就放在关闭按钮的**下一个兄弟**（用户 2026-12-15：「将 AI 弹窗的按钮放到新栏/关闭的右侧」）。 -->
+            <button class="icon-btn ai-icon" id="btn-ai-close-dock" title="关闭这一侧 AI 栏">✕</button>
+            <button class="icon-btn ai-icon" id="btn-ai-dock" title="把 AI 区域换到 EProject 右侧">⇄</button>
+            <!-- AI 窗口弹窗（2026-12-14）：左侧项目+对话预览，右侧当前 AI 对话 -->
+            <button class="icon-btn ai-icon" id="btn-ai-pop" title="AI 窗口弹窗" aria-label="AI 窗口弹窗">
+              <svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M4 4h7v2H6v5H4V4zm9 0h7v7h-2V6h-5V4zM4 13h2v5h5v2H4v-7zm14 0h2v7h-7v-2h5v-5z"/></svg>
+            </button>
+            <span class="ai-topbar-gap"></span>
+            <!-- 原 AI 弹窗按钮的位置改成「历史对话」（当前项目的对话历史选择） -->
+            <button class="icon-btn ai-icon" id="btn-ai-history" title="历史对话" aria-label="历史对话">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+            </button>
+            <button class="ai-new" id="btn-ai-new" title="新对话" aria-label="新对话">＋</button>
+          </div>
+
+          <!-- 历史记录浮层（2026-12-16 用户：删掉原来的下拉框，点历史图标后像 EAI 一样弹出） -->
+          <div class="ai-hist-pop" id="ai-history-pop" aria-hidden="true">
+            <div class="ai-hist-list" id="ai-history-list"></div>
+          </div>
+          <!-- 模型选择小弹窗（2026-12-16 用户：侧边栏里模型选择做成小弹窗，不再用会被裁掉的下拉） -->
+          <div class="ai-model-pop" id="ai-model-pop" aria-hidden="true">
+            <div class="ai-model-pop-list" id="ai-model-pop-list" role="listbox"></div>
+          </div>
+
+          <!-- 对话区 -->
+          <div class="ai-chat" id="ai-chat">
+            <div class="ai-pop-welcome" id="ai-pop-welcome">与EProject一起探索嵌入式的未来</div>
+            <div class="ai-scrollwrap">
+              <div class="ai-messages" id="ai-messages">
+                <div class="ai-empty dim" id="ai-empty">AI 引擎正在启动，稍等一下或点 ⟳ 刷新</div>
+              </div>
+              <div class="ai-fade ai-fade-top"></div>
+              <div class="ai-fade ai-fade-bot"></div>
+            </div>
+            <div class="ai-composer">
+              <div class="ai-draft-imgs hidden" id="ai-draft-imgs"></div>
+              <div class="ai-draft-files hidden" id="ai-draft-files"></div>
+              <div class="ai-draft-parts hidden" id="ai-draft-parts"></div>
+              <textarea id="ai-input" rows="3" placeholder="让 AI 做点什么…"></textarea>
+              <div class="ai-composer-row">
+                <button class="ai-attach-btn" id="btn-ai-attach" title="添加文件">+</button>
+                <span class="ai-hint" id="ai-hint"></span>
+                <!-- 模型选择：发送左侧的图标按钮，点击才弹出模型选择（2026-12-15 用户） -->
+                <div class="ai-sel-wrap" id="ai-model-sel"></div>
+                <button class="btn small primary" id="btn-ai-send" title="发送 (Enter)">发送</button>
+                <button class="btn small ghost" id="btn-ai-abort" title="停止当前回答" disabled>停止</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 调试（多合一上位机）：Zookee 串口 + Scopy M2K，见 renderer/debug.js -->
+        <div id="sidebar-debug" class="hidden">
+          <div class="dbg-sec">
+            <div class="side-label">设备</div>
+            <select id="dbg-device" title="选择要调试的设备">
+              <option value="zookee">Zookee（串口）</option>
+              <option value="m2k">M2K（Scopy）</option>
+            </select>
+          </div>
+
+          <div class="dbg-sec" id="dbg-zk-cfg">
+            <!-- 串口旁边那枚圆点：和 AI 面板同一套 .ai-dot（灰=未连接 / 黄=连接中 / 绿=已连接 / 红=失败），
+                 状态文案只在圆点的 title 里，不在栏里铺字（用户 2026-09-28） -->
+            <div class="side-label has-add">串口
+              <span class="ai-dot" id="dbg-zk-dot" data-state="off" title="未连接"></span>
+              <button type="button" class="side-add" id="dbg-port-refresh" title="刷新串口列表" aria-label="刷新串口列表">⟳</button>
+            </div>
+            <select id="dbg-port" title="串口"></select>
+            <div class="btn-row">
+              <button class="btn small primary" id="dbg-connect">连接</button>
+              <button class="btn small ghost" id="dbg-disconnect" disabled>断开</button>
+            </div>
+          </div>
+
+          <div class="dbg-sec hidden" id="dbg-m2k-cfg">
+            <!-- 用户 2026-10-11：「不用下面的这个说明，使用红黄绿圆球表示状态」→ 与「串口」同一套 .ai-dot，
+                 说明文案只进 title（灰=未扫描 / Scopy 就绪、黄=扫描中、绿=扫到设备、红=没扫到或出错） -->
+            <div class="side-label has-add">Scopy / libiio
+              <span class="ai-dot" id="dbg-m2k-dot" data-state="off" title="未扫描"></span>
+            </div>
+            <input id="dbg-m2k-uri" class="dbg-input" value="usb:" placeholder="usb: 或 ip:192.168.2.1" title="设备地址" />
+            <div class="btn-row">
+              <button class="btn small primary" id="dbg-m2k-scan">扫描设备</button>
+              <button class="btn small ghost" id="dbg-m2k-launch">打开 Scopy</button>
+            </div>
+          </div>
+
+          <div class="dbg-sec">
+            <div class="side-label">数据</div>
+            <div class="btn-row">
+              <button class="btn small" id="dbg-open-dir">打开目录</button>
+              <button class="btn small ghost" id="dbg-refresh-records">刷新</button>
+            </div>
+            <ul class="doc-list" id="dbg-records"></ul>
+          </div>
+        </div>
+
+        <!-- 串口终端：左栏放串口设置 + 数据（用户 2026-11-25：「不用显示项目栏，而是串口的部分设置，就和调试页一样」） -->
+        <div id="sidebar-terminal" class="hidden">
+                  <!-- 与调试侧栏逐节同构（2026-11-25「参考调试页…切换时相似UI的位置不变」）：
+                       波特率=「设备」同位（label+select），串口块=dbg-zk-cfg 同构（has-add+圆点+⟳/select/按钮行），
+                       .dbg-sec 自带 border-bottom 分隔线。 -->
+                  <div class="dbg-sec">
+                    <div class="side-label">波特率</div>
+                    <select id="term-baud" title="波特率">
+                      <option>9600</option>
+                      <option>19200</option>
+                      <option>38400</option>
+                      <option>57600</option>
+                      <option selected>115200</option>
+                      <option>230400</option>
+                      <option>460800</option>
+                      <option>921600</option>
+                    </select>
+                  </div>
+
+                  <div class="dbg-sec">
+                    <div class="side-label has-add">串口
+                      <span class="ai-dot" id="term-dot" data-state="off" title="未连接"></span>
+                      <button type="button" class="side-add" id="term-port-refresh" title="刷新串口列表" aria-label="刷新串口列表">⟳</button>
+                    </div>
+                    <select id="term-port" title="串口"></select>
+                    <div class="btn-row">
+                      <button class="btn small primary" id="term-connect">连接</button>
+                      <button class="btn small ghost" id="term-disconnect" disabled>断开</button>
+                    </div>
+                  </div>
+
+                  <div class="dbg-sec">
+                    <div class="side-label">数据</div>
+                    <div class="btn-row">
+                      <button class="btn small" id="term-open-dir">打开目录</button>
+                      <button class="btn small ghost" id="term-refresh-records">刷新</button>
+                    </div>
+                    <ul class="doc-list" id="term-records"></ul>
+                  </div>
+                </div>
+      </aside>
+
+      <div id="sidebar-splitter" class="splitter" title="拖动调整项目栏宽度"></div>
+
+      <section id="editor-area">
+        <!-- WORKSPACE: dual pane -->
+        <div id="view-workspace" class="view">
+          <!-- 顶部栏：通栏，文字/控件与最初的样式一致，只把上下高度压低（条高 ≈29px）；
+               收起后完全折叠，只在顶部原位置留一条 10px 悬停热区 -->
+          <div class="ws-toolbar" id="ws-toolbar">
+            <div class="ws-group proj">
+              <label>硬件工程</label>
+              <select id="hw-select" title="当前硬件工程"></select>
+              <button class="btn small" id="btn-add-hw" title="添加硬件工程">＋硬件</button>
+            </div>
+            <div class="ws-group proj grow">
+              <label>软件工程</label>
+              <select id="sw-select"></select>
+              <button class="btn small" id="btn-add-sw" title="添加软件工程">＋软件</button>
+            </div>
+            <div class="ws-group">
+              <button class="btn small ghost" id="btn-layout-toggle" title="切换布局">双栏</button>
+            </div>
+            <div class="ws-group tail">
+              <!-- 用户 2026-12-12：原来的「收起」换成「全屏」；收起顶部栏功能删掉 -->
+              <button class="btn small ghost" id="btn-ws-fullscreen" title="全屏">全屏</button>
+            </div>
+          </div>
+
+          <div id="ws-split" class="ws-split">
+            <!-- Hardware pane -->
+            <div class="pane hw-pane" id="pane-hw">
+              <div class="pane-detached-note hidden" id="pane-hw-detached">
+                <div class="pd-title">硬件区已发送到独立窗口</div>
+              </div>
+              <div class="pane-body">
+                <div class="hw-side">
+                  <!-- 用户 2026-11-29 ①④：导航栏隐藏所有滚动条、可滚动时上下渐隐（照 .ai-scrollwrap 那套）。
+                       真正滚动的是 .hw-side-scroll；渐隐遮罩是 .hw-side 的直接子级，不随内容滚。 -->
+                  <div class="hw-side-scroll" id="hw-side-scroll">
+                  <div class="side-label has-add">原理图
+                    <button type="button" class="side-add" id="btn-add-sheet" title="添加原理图" aria-label="添加原理图">＋</button>
+                  </div>
+                  <ul id="sheet-list" class="doc-list"></ul>
+                  <div class="side-label has-add">PCB
+                    <button type="button" class="side-add" id="btn-add-pcb" title="添加 PCB" aria-label="添加 PCB">＋</button>
+                  </div>
+                  <ul id="pcb-list" class="doc-list"></ul>
+
+                  <!-- 双栏预览开关（用户 2026-09-29）：原来是这里的一行文字按钮「原理图 ｜ PCB」，
+                       2026-12-12 起功能区顶栏已整条删除，双栏开关只在硬件预览按钮簇里。 -->
+
+                  </div><!-- /.hw-side-scroll -->
+                  <!-- 顶渐隐在外层（不随内容滚）；底渐隐贴在 AI 解析块上缘——
+                       滚动时内容是从这条接缝滑进块底下的，渐隐要跟着接缝走 -->
+                  <div class="hw-fade hw-fade-top"></div>
+                  <div class="hw-fade hw-fade-bot"></div>
+
+                  <!-- PCB 图层设置浮窗（用户 2026-11-29 ②③：图层设置从左栏移除，挂到预览区
+                       「图层设置」按钮（框选左侧）下——点按钮弹出这个深色浮窗，再点收起）。
+                       DOM 留在 .hw-side 里但 position:fixed（不随左栏滚动、不受其 overflow 裁剪）：
+                       独立窗口的左栏快照因此继续带着它，发到第二屏幕功能不缩水。 -->
+                  <div class="hw-layers-float hidden" id="hw-layers-float" role="dialog" aria-label="图层设置">
+                    <div class="hw-layers" id="hw-layers">
+                      <div class="side-label has-add">图层
+                        <button type="button" class="side-add" id="btn-hw-layers-reset" title="恢复默认图层" aria-label="恢复默认图层">↺</button>
+                      </div>
+                      <div class="hw-layers-acts">
+                        <button type="button" class="btn small ghost" id="btn-hw-layers-all">全选</button>
+                        <button type="button" class="btn small ghost" id="btn-hw-layers-cu">仅铜层</button>
+                      </div>
+                      <div class="hw-layers-scrollwrap">
+                        <ul class="hw-layers-list" id="hw-layers-list"></ul>
+                        <div class="hw-fade hw-fade-top"></div>
+                        <div class="hw-fade hw-fade-bot"></div>
+                      </div>
+                      <div class="form-sub hidden" id="hw-layers-warn">至少勾一层</div>
+                    </div>
+                  </div>
+                </div>
+                <div class="hw-side-resizer" id="hw-side-resizer" title="拖动调节导航栏宽度"></div>
+                <div class="hw-canvas-wrap" id="hw-canvas-wrap">
+                  <!-- 双栏预览（用户 2026-09-29）：打开后左栏原理图、右栏 PCB，各自独立缩放平移 -->
+                  <div class="hw-col" id="hw-col-a">
+                    <div class="hw-col-head hidden" id="hw-col-head-a"></div>
+                    <div id="hw-preview" class="hw-preview zoomable">
+                      </div>
+                  </div>
+                  <div class="hw-col hidden" id="hw-col-b">
+                    <div class="hw-col-head" id="hw-col-head-b"></div>
+                    <div id="hw-preview-2" class="hw-preview zoomable"></div>
+                  </div>
+                  <div id="hw-meta" class="hw-meta hidden"></div>
+                </div>
+              </div>
+            </div>
+
+            <div id="splitter" class="splitter" title="拖动调整宽度"></div>
+
+            <!-- Software pane -->
+            <div class="pane sw-pane" id="pane-sw">
+              <div class="pane-body vscodium-pane-body">
+                <div id="vscode-web-host" class="vscode-web-host always-on sw-auth-pending">
+                  <iframe id="vscode-web-frame" class="vscode-web-frame" src="about:blank" title="EProject VSCodium"></iframe>
+                  <div id="sw-auth-cover" class="sw-auth-cover" aria-hidden="true"><span id="sw-auth-cover-text">正在加载软件区…</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- DEBUG / 多合一上位机（Zookee 串口 + Scopy M2K） -->
+        <div id="view-debug" class="view hidden">
+          <div class="dbg-topbar">
+            <span class="dbg-title">调试 · 上位机</span>
+            <span class="dbg-pill" id="dbg-pill-state">未连接</span>
+            <span class="dbg-pill warn hidden" id="dbg-pill-demo">演示模式</span>
+            <span class="dbg-pill info hidden" id="dbg-pill-dev"></span>
+            <span class="dbg-gap"></span>
+            <button class="btn small primary" id="dbg-acq">开始采集</button>
+            <button class="btn small" id="dbg-shot" title="把当前波形存成 PNG 到硬件工程 EProjectData/Debug/Waveforms">截取波形图片</button>
+            <button class="btn small" id="dbg-volt-rec" title="记录一次电压到 EProjectData/Debug/Voltage">记录电压</button>
+            <span class="dbg-sep"></span>
+            <button class="btn small ghost" id="dbg-clear">清空</button>
+          </div>
+
+          <div class="dbg-body">
+            <div class="dbg-rail">
+              <button class="dbg-tab active" data-pane="wave">波形</button>
+              <button class="dbg-tab" data-pane="spec">频谱</button>
+              <button class="dbg-tab" data-pane="volt">电压</button>
+              <button class="dbg-tab" data-pane="psu">电源</button>
+              <button class="dbg-tab" data-pane="sig">信号发生</button>
+              <button class="dbg-tab" data-pane="comm">通讯</button>
+            </div>
+
+            <div class="dbg-panes">
+              <!-- 波形（2026-11-11 用户）：顶栏只留通道勾选 + 游标（和 Zookee 顶栏同高）；
+                   下方空白分两块 —— 左＝测量/游标参数，右＝参数设置（时基、电压档位；Zookee 的档位从顶栏搬到这里） -->
+              <div class="dbg-pane" data-pane="wave">
+                <div class="dbg-ctlbar">
+                  <span class="dbg-ctl"><label class="dbg-check"><input type="checkbox" id="dbg-ch1" checked> CH1</label></span>
+                  <span class="dbg-ctl"><label class="dbg-check"><input type="checkbox" id="dbg-ch2" checked> CH2</label></span>
+                  <span class="dbg-ctl"><label class="dbg-check"><input type="checkbox" id="dbg-cursor"> 游标</label></span>
+                  <!-- 触发模式放这一行右边（2026-11-26 用户） -->
+                  <span class="dbg-ctl dbg-ctl-right" data-dev="m2k"><label>模式</label><select id="dbg-trig-mode"><option value="auto">自动</option><option value="normal">普通</option></select></span>
+                </div>
+                <div class="dbg-scope"><canvas id="dbg-canvas" width="1040" height="560"></canvas></div>
+                <div class="dbg-bottom">
+                  <div class="dbg-bpanel dbg-bpanel-meas">
+                    <div class="dbg-btitle" id="dbg-meas-title">测量参数</div>
+                    <div class="dbg-readout" id="dbg-readout">—</div>
+                  </div>
+                  <div class="dbg-bpanel dbg-bpanel-set">
+                    <!-- Autoset 在卡右上角、比其它选项略大（2026-11-26 用户）；小标题「参数设置」同日删除 -->
+                    <button class="btn small dbg-autoset-corner" id="dbg-autoset">Autoset</button>
+                    <!-- 参数网格（2026-11-26 三次重排·两列）：左列 时基/触发源/边沿/CH1 耦合/CH1 探头/CH1 偏移，
+                         右列 电压档位/电平/迟滞/CH2 耦合/CH2 探头/CH2 偏移（CH2 组在迟滞下面、CH1 组下移到原 CH2 位）；
+                         两列 max-content 贴内容宽——窄窗不再溢出出横滚条（用户「宽度减小会重叠、滚动条使高度变化」）。 -->
+                    <div class="dbg-setgrid">
+                      <span class="dbg-ctl r1" data-dev="zookee"><label>时基</label><select id="dbg-tb"></select></span>
+                      <span class="dbg-ctl r1" data-dev="zookee"><label>电压档</label><select id="dbg-vd"></select></span>
+                      <span class="dbg-ctl r1" data-dev="m2k"><label>时基</label><select id="dbg-m2k-tb"></select></span>
+                      <span class="dbg-ctl r1" data-dev="m2k"><label>电压档位</label><select id="dbg-m2k-vd"></select></span>
+                      <span class="dbg-ctl r2" data-dev="m2k"><label>触发源</label><select id="dbg-trig-src"><option value="-1">关闭</option><option value="0" selected>CH1</option><option value="1">CH2</option></select></span>
+                      <span class="dbg-ctl r2" data-dev="m2k"><label>电平</label><input id="dbg-trig-lvl" class="dbg-num" type="number" step="0.1" value="0" /></span>
+                      <span class="dbg-ctl r3" data-dev="m2k"><label>边沿</label><select id="dbg-trig-edge"><option value="rise">上升</option><option value="fall">下降</option></select></span>
+                      <span class="dbg-ctl r3" data-dev="m2k"><label>迟滞</label><input id="dbg-trig-hyst" class="dbg-num" type="number" step="0.01" value="0.05" /></span>
+                      <span class="dbg-ctl r4" data-dev="m2k"><label>CH1 耦合</label><select id="dbg-cpl1"><option>DC</option><option>AC</option></select></span>
+                      <span class="dbg-ctl r4" data-dev="m2k"><label>CH2 耦合</label><select id="dbg-cpl2"><option>DC</option><option>AC</option></select></span>
+                      <span class="dbg-ctl r5" data-dev="m2k"><label>CH1 探头</label><select id="dbg-prb1"><option value="1">1x</option><option value="10">10x</option></select></span>
+                      <span class="dbg-ctl r5" data-dev="m2k"><label>CH2 探头</label><select id="dbg-prb2"><option value="1">1x</option><option value="10">10x</option></select></span>
+                      <!-- 垂直偏移（不常用，2026-11-26 用户「放在最下面，不影响上方的排齐」） -->
+                      <span class="dbg-ctl r6" data-dev="m2k"><label>CH1 偏移</label><input id="dbg-off1" class="dbg-num" type="number" step="0.1" value="0" /></span>
+                      <span class="dbg-ctl r6" data-dev="m2k"><label>CH2 偏移</label><input id="dbg-off2" class="dbg-num" type="number" step="0.1" value="0" /></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 频谱 -->
+              <div class="dbg-pane hidden" data-pane="spec">
+                <div class="dbg-ctlbar">
+                  <span class="dbg-ctl" data-dev="zookee"><label>频率档</label><select id="dbg-spec-freq"></select></span>
+                  <span class="dbg-ctl dim" data-dev="m2k">M2K 频谱由 Scopy 提供，这里显示通道原始读数</span>
+                </div>
+                <div class="dbg-scope"><canvas id="dbg-spec-canvas" width="1040" height="420"></canvas></div>
+                <div class="dbg-readout" id="dbg-spec-readout">—</div>
+              </div>
+
+              <!-- 电压 = 电压表：读的必须是「示波器同一组输入引脚」
+                   （Zookee：示波器的 CH1/CH2；M2K：adc 的 input 通道），不再读电源模块的读数 -->
+              <div class="dbg-pane hidden" data-pane="volt">
+                <div class="dbg-volt-grid">
+                  <div class="dbg-card">
+                    <div class="dbg-card-head">当前读数</div>
+                    <div class="dbg-big" id="dbg-volt-big">—</div>
+                    <div class="dbg-card-foot" id="dbg-volt-sub">—</div>
+                  </div>
+                  <div class="dbg-card">
+                    <div class="dbg-card-head">读取</div>
+                    <div class="dbg-ctl col">
+                      <span data-dev="zookee"><label>探头</label><select id="dbg-volt-ch"></select></span>
+                      <span data-dev="m2k"><label>输入设备</label><select id="dbg-m2k-vdev"></select></span>
+                      <span data-dev="m2k"><label>输入通道</label><select id="dbg-m2k-vch"></select></span>
+                      <button class="btn small" id="dbg-volt-read">读一次</button>
+                    </div>
+                    <div class="dbg-card-foot dim" id="dbg-volt-hint">记录到 EProjectData/Debug/Voltage</div>
+                  </div>
+                </div>
+                <div class="dbg-table-wrap">
+                  <table class="dbg-table" id="dbg-volt-table">
+                    <thead><tr><th>时间</th><th>通道</th><th>电压 (V)</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- 电源 = 往外输出：Zookee 电源模块（0x51 设置 / 0x50 读回）；
+                   M2K 的可调 DC / DAC 输出通道（output 通道，按 scale 把伏特换成 raw 写进去） -->
+              <div class="dbg-pane hidden" data-pane="psu">
+                <div class="dbg-volt-grid">
+                  <div class="dbg-card">
+                    <div class="dbg-card-head">当前输出</div>
+                    <div class="dbg-big" id="dbg-psu-big">—</div>
+                    <div class="dbg-card-foot" id="dbg-psu-sub">—</div>
+                  </div>
+                  <div class="dbg-card">
+                    <div class="dbg-card-head">输出设定</div>
+                    <div class="dbg-ctl col">
+                      <span data-dev="zookee"><label>电压 (V)</label>
+                        <input id="dbg-psu-set" class="dbg-num" type="number" step="0.01" value="12.0" />
+                        <button class="btn small" id="dbg-psu-apply">设置</button>
+                      </span>
+                      <span data-dev="m2k"><label>输出设备</label><select id="dbg-m2k-ddev"></select></span>
+                      <span data-dev="m2k"><label>输出通道</label><select id="dbg-m2k-dch"></select></span>
+                      <span data-dev="m2k"><label>电压 (V)</label>
+                        <input id="dbg-psu-m2k-v" class="dbg-num" type="number" step="0.01" value="1.0" />
+                        <button class="btn small" id="dbg-psu-m2k-apply">设置</button>
+                      </span>
+                      <!-- 双路跟踪（Scopy：两路可跟踪输出；2026-11-25 补全）：勾上后设置值同时写 V0/V1 -->
+                      <span data-dev="m2k"><label class="dbg-check"><input type="checkbox" id="dbg-psu-track"> 双路跟踪</label></span>
+                      <button class="btn small" id="dbg-psu-read">读回</button>
+                    </div>
+                    <div class="dbg-card-foot dim" id="dbg-psu-hint">记录到 EProjectData/Debug/Voltage（通道名标「电源输出」）</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 信号发生 -->
+              <div class="dbg-pane hidden" data-pane="sig">
+                <div class="dbg-volt-grid">
+                  <div class="dbg-card">
+                    <div class="dbg-card-head">信号发生器</div>
+                    <div class="dbg-ctl col">
+                      <span data-dev="zookee"><label>波形</label><select id="dbg-sig-type"></select></span>
+                      <span data-dev="zookee"><label>幅度 Vpp</label><input id="dbg-sig-vpp" class="dbg-num" type="number" step="0.1" /></span>
+                      <span data-dev="zookee"><label>频率 Hz</label><input id="dbg-sig-freq" class="dbg-num" type="number" step="1" /></span>
+                      <span data-dev="zookee"><label>偏置 V</label><input id="dbg-sig-off" class="dbg-num" type="number" step="0.01" /></span>
+                      <span data-dev="zookee"><label>占空比 %</label><input id="dbg-sig-duty" class="dbg-num" type="number" step="1" /></span>
+                      <span data-dev="zookee"><label>PWM 频率</label>
+                        <input id="dbg-pwm-freq" class="dbg-num" type="number" step="1" />
+                      </span>
+                      <span data-dev="zookee"><label>PWM 占空比</label>
+                        <input id="dbg-pwm-duty" class="dbg-num" type="number" step="1" />
+                        <button type="button" class="icon-btn" id="dbg-pwm-apply" title="设置 PWM 频率 / 占空比" aria-label="设置 PWM 频率 / 占空比"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96a7.03 7.03 0 00-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1112 8.4a3.6 3.6 0 010 7.2z"/></svg></button>
+                      </span>
+                      <button class="btn small primary" id="dbg-sig-apply">应用</button>
+                      <!-- M2K 常数输出（Scopy 信号源的 constant 模式；2026-11-25 补全）。
+                           波形发生需要 libm2k 缓冲推送，iio 层只到 raw/scale —— 先补常数输出 -->
+                      <span data-dev="m2k"><label>输出设备</label><select id="dbg-m2k-sdev"></select></span>
+                      <span data-dev="m2k"><label>输出通道</label><select id="dbg-m2k-sch"></select></span>
+                      <span data-dev="m2k"><label>电压 V</label><input id="dbg-m2k-sv" class="dbg-num" type="number" step="0.1" value="0" /></span>
+                      <button class="btn small primary" id="dbg-m2k-sig-apply" data-dev="m2k">输出</button>
+                    </div>
+                  </div>
+                  <div class="dbg-card">
+                    <div class="dbg-card-head">当前信号参数</div>
+                    <div class="dbg-kv" id="dbg-sig-kv">—</div>
+                    <div class="dbg-card-foot dim">参数读自设备（Zookee：0x30 / 0x40 帧）</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 通讯 -->
+              <div class="dbg-pane hidden" data-pane="comm">
+                <div class="dbg-ctlbar">
+                  <span class="dbg-ctl"><label class="dbg-check"><input type="checkbox" id="dbg-comm-mon"> 监视接收</label></span>
+                  <span class="dbg-ctl"><label class="dbg-check"><input type="checkbox" id="dbg-comm-hex"> 十六进制</label></span>
+                  <span class="dbg-ctl"><label>发送</label><input id="dbg-comm-send" class="dbg-text" placeholder="AA 55 01 02 或文本" /></span>
+                  <button class="btn small primary" id="dbg-comm-do">发送</button>
+                  <button class="btn small" id="dbg-comm-read">读一次</button>
+                  <span class="dbg-gap"></span>
+                  <button class="btn small" id="dbg-comm-save" title="存到 EProjectData/Debug/Comm">保存记录</button>
+                  <button class="btn small ghost" id="dbg-comm-clear">清空</button>
+                </div>
+                <div class="dbg-comm-log" id="dbg-comm-log"></div>
+                <div class="dbg-ctlbar" data-dev="m2k">
+                  <span class="dbg-ctl"><label>iio 命令</label><input id="dbg-m2k-cmd" class="dbg-text" value="iio_info.exe -s" /></span>
+                  <button class="btn small" id="dbg-m2k-run">执行</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PROJECTS / FORM -->
+        <div id="view-projects" class="view hidden">
+          <div class="form-wrap">
+            <h1 id="form-title">项目台账</h1>
+            <div id="dashboard-empty" class="empty-card">
+              <h2 id="proj-card-title">未选择项目</h2>
+              <div id="pair-board" class="pair-board"></div>
+              <div class="btn-row" style="margin-top:14px">
+                <button class="btn primary" id="btn-edit-project">编辑</button>
+                <button class="btn" id="btn-goto-workspace">进入工作区</button>
+                <button class="btn ghost danger" id="btn-delete-project">删除</button>
+                <!-- 右下角计数（用户 2026-09-29）：硬件共 N 项 / 软件共 M 项，与左侧按钮同高 -->
+                <span class="pair-counts" id="proj-counts"></span>
+              </div>
+            </div>
+
+            <form id="project-form" class="hidden" autocomplete="off">
+              <fieldset>
+                <legend>基本信息</legend>
+                <div class="form-grid">
+                  <label>项目名称 *<input name="name" required /></label>
+                  <label>版本号<input name="code" /></label>
+                  <label>MCU<input name="mcu" /></label>
+                  <label>状态
+                    <select name="status">
+                      <option value="active">进行中</option>
+                      <option value="paused">暂停</option>
+                      <option value="done">完成</option>
+                      <option value="archived">归档</option>
+                    </select>
+                  </label>
+                  <div class="span2 tag-field">
+                    <span class="tag-field-label">标签</span>
+                    <div class="tag-editor" id="tag-editor">
+                      <div class="tag-chips" id="tag-chips"></div>
+                      <button type="button" class="tag-add" id="btn-tag-add">+ 添加</button>
+                    </div>
+                  </div>
+                  <label class="span2">项目介绍<textarea name="note" rows="2"></textarea></label>
+                </div>
+              </fieldset>
+
+              <fieldset>
+                <legend>硬件 · KiCad 工程</legend>
+                <!-- 用户 2026-09-29 九条改版：左列只留「硬件工程列表」（无圆点、无行内路径、无编辑图纸、无「当前工程」标题），
+                     右列 = 工程文件 / 文件目录 + 原理图列表 + PCB 列表，并且整列可滚动。 -->
+                <div class="list-editor">
+                  <div class="list-col hw-left">
+                    <div class="list-col-title">硬件工程列表</div>
+                    <ul id="edit-hardware" class="edit-list wide"></ul>
+                    <button type="button" class="btn small" id="btn-edit-add-hw">添加硬件工程</button>
+                  </div>
+                  <div class="list-col hw-right">
+                    <div class="form-grid" style="grid-template-columns:1fr">
+                      <label class="span2">工程文件
+                        <div class="path-row">
+                          <input id="in-kicad-pro" />
+                          <button type="button" class="btn small" id="btn-pick-kicad-pro">打开目录</button>
+                          <button type="button" class="btn small" id="btn-scan-kicad">刷新列表</button>
+                        </div>
+                      </label>
+                      <label class="span2">文件目录
+                        <div class="path-row">
+                          <input id="in-kicad-root" />
+                          <button type="button" class="btn small" id="btn-pick-kicad-root">打开目录</button>
+                        </div>
+                      </label>
+                    </div>
+                    <div class="list-col-title hw-sub">原理图列表</div>
+                    <ul id="edit-sheets" class="edit-list"></ul>
+                    <button type="button" class="btn small" id="btn-edit-add-sheet">添加原理图</button>
+                    <div class="list-col-title hw-sub">PCB 列表</div>
+                    <ul id="edit-pcbs" class="edit-list"></ul>
+                    <button type="button" class="btn small" id="btn-edit-add-pcb">添加 PCB</button>
+                  </div>
+                </div>
+              </fieldset>
+
+              <fieldset>
+                <legend>软件工程列表</legend>
+                <ul id="edit-software" class="edit-list wide"></ul>
+                <button type="button" class="btn small" id="btn-edit-add-sw">添加软件工程</button>
+              </fieldset>
+
+              <fieldset>
+                <legend>备注</legend>
+                <div class="form-grid">
+                  <textarea name="remark" rows="3" class="span2"></textarea>
+                </div>
+              </fieldset>
+
+              <div class="form-actions">
+                <button type="submit" class="btn primary">保存</button>
+                <button type="button" class="btn" id="btn-cancel-form">取消</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <!-- compile / external tools -->
+        <div id="view-tools" class="view hidden">
+          <div class="form-wrap">
+            <h1>扩展与编译</h1>
+            <p class="form-sub" data-i18n-html="toolsIntro">
+              内嵌的 <b>Monaco</b> 仅适合快速改文件，<b>不能加载扩展</b>。
+              PlatformIO / CMake / Keil 等扩展与完整编译请用 <b>内嵌 VSCodium IDE</b>（已做进 EProject，不调用 VS Code）。
+            </p>
+            <div class="launch-cards">
+              <article class="launch-card">
+                <h3>VSCodium（含扩展）</h3>
+                <p data-i18n-html="vscodiumCardText">打开内嵌 VSCodium 工作台，扩展与完整编译都在其中进行。</p>
+                <button class="btn primary" id="ext-vscode">打开 VSCodium 编译工程</button>
+              </article>
+              <article class="launch-card">
+                <h3>工具探测</h3>
+                <p id="tools-detect-text">…</p>
+                <button class="btn ghost" id="btn-redetect">重新检测</button>
+              </article>
+            </div>
+
+            <fieldset style="margin-top:18px">
+              <legend>快速构建命令（在软件根目录执行）</legend>
+              <div class="btn-row" style="margin-bottom:8px">
+                <button class="btn small" data-preset="pio run">PlatformIO</button>
+                <button class="btn small" data-preset="make">Make</button>
+                <button class="btn small" data-preset="cmake -B build">CMake</button>
+                <button class="btn small" data-preset="arm-none-eabi-gcc --version">检查工具链</button>
+              </div>
+              <div class="path-row">
+                <input id="build-cmd" placeholder="例如: pio run  /  make -j8" />
+                <button class="btn primary" id="btn-run-build">运行</button>
+              </div>
+              <pre id="build-out" class="log-view" style="min-height:160px;margin-top:10px">输出将显示在这里…</pre>
+            </fieldset>
+          </div>
+        </div>
+
+        <div id="view-logs" class="view hidden">
+          <div class="dbg-topbar">
+            <span class="dbg-title">串口终端</span>
+            <span class="dbg-pill" id="term-pill">未连接</span>
+            <span style="flex:1"></span>
+            <button class="btn small" id="term-save">保存</button>
+            <button class="btn small ghost" id="term-clear">清空</button>
+          </div>
+          <pre id="term-out" class="term-out mono"></pre>
+          <!-- 分割线（2026-11-25 用户：「串口数据显示的框和输入的框之间增加分割线」） -->
+          <div class="term-div"></div>
+          <div class="term-bar">
+            <input id="term-input" placeholder="输入内容，回车发送" spellcheck="false" autocomplete="off">
+            <select id="term-eol" title="行尾">
+              <option value="none">无</option>
+              <option value="crlf">CRLF</option>
+              <option value="lf">LF</option>
+              <option value="cr">CR</option>
+            </select>
+          </div>
+          <!-- 发送在输入框下方右侧（2026-11-25 用户） -->
+          <div class="term-actions">
+            <button class="btn primary" id="term-send">发送</button>
+          </div>
+        </div>
+
+        <!-- AI 设置页：占满这一侧的整片（AI 栏此时是它的导航栏，宽度不变） -->
+        <div id="view-ai-settings" class="view hidden">
+          <!-- AI 独立设置页（点顶栏 ⚙ 时取代对话区显示） -->
+          <div class="ai-settings" id="ai-settings">
+            <div class="ai-set-head">
+              <button class="icon-btn ai-icon" id="btn-ai-settings-back" title="返回对话">‹</button>
+              <span class="ai-set-title">AI 设置</span>
+              <span class="ai-topbar-gap"></span>
+              <button class="btn small primary" id="btn-ai-settings-save">保存</button>
+            </div>
+            <div class="ai-set-body" id="ai-set-body">
+              <section class="ai-set-sec" id="ai-set-sec-api">
+                <h4>API</h4>
+                <!-- 一个 API 一个独立面板：这一个 API 的全部信息（密钥 / 地址 / 可用模型 / 连接状态）
+                     和操作（测试 / 编辑 / 删除）都在它自己的面板里，添加也点这个按钮
+                     （用户 2026-09-26：「每次添加API，单独增加一个栏，这个栏要有详细信息」）。 -->
+                <div class="ai-set-row">
+                  <span class="dim" id="ai-set-auth-state"></span>
+                  <button class="btn small" type="button" id="btn-ai-cred-add">＋ 添加 API</button>
+                </div>
+                <div class="ai-cred-list" id="ai-set-cred-list"></div>
+                <!-- 用户 2026-11-25：「凭据只写进…」小字已删 -->
+              </section>
+
+              <!-- 2026-12-16 用户：不做模型自动切换 → 删掉下方的模型选择（默认模型 / 轻任务模型 / 视觉模型）；
+                   默认模型改为在「模型（API）编辑页」的保存左边用「设为默认」设置，默认模型名称右边显示绿点。 -->
+              <section class="ai-set-sec" id="ai-set-sec-tools">
+                <h4>权限</h4>
+                <div class="ai-perm-grid" id="ai-set-perms"></div>
+              </section>
+
+              <section class="ai-set-sec" id="ai-set-sec-toolswitches">
+                <h4>工具开关</h4>
+                <div class="ai-perm-grid" id="ai-set-tools"></div>
+              </section>
+
+              <section class="ai-set-sec" id="ai-set-sec-context">
+                <h4>上下文与记忆</h4>
+                <div class="ai-check-grid">
+                  <label class="cb-row"><input type="checkbox" id="ai-set-compact-auto" checked> 上下文满了自动压缩</label>
+                  <label class="cb-row"><input type="checkbox" id="ai-set-memory-write"> 允许 AI 写记忆（checkpoint / 项目记忆）</label>
+                  <label class="cb-row"><input type="checkbox" id="ai-set-dream-auto"> 新会话自动整理记忆（dream）</label>
+                  <label class="cb-row"><input type="checkbox" id="ai-set-distill-auto"> 新会话自动打包流程（distill）</label>
+                </div>
+                <div class="ai-grid-2">
+                  <div class="ai-field">
+                    <label for="ai-set-max-context">上下文预算</label>
+                    <input type="text" id="ai-set-max-context" placeholder="例如 300K / 50% / 留空 = 模型满窗口" spellcheck="false">
+                    <p class="dim ai-set-hint">触发自动压缩的上下文上限，如 300K 或 50%；只能低于模型窗口；留空 = 模型满窗口，0 = 不设预算</p>
+                  </div>
+                  <div class="ai-field">
+                    <label for="ai-set-compact-reserved">压缩预留 tokens</label>
+                    <input type="number" id="ai-set-compact-reserved" min="0" step="1000" placeholder="默认按模型输出上限">
+                    <p class="dim ai-set-hint">压缩时为模型输出预留的 token 空间；留空按模型输出上限自动计算（最多 33000）</p>
+                  </div>
+                  <div class="ai-field">
+                    <label for="ai-set-checkpoint-thresholds">检查点阈值</label>
+                    <input type="text" id="ai-set-checkpoint-thresholds" placeholder="默认 40%,60%,80%" spellcheck="false">
+                    <p class="dim ai-set-hint">上下文用到这些比例或 token 数时写入检查点，逗号分隔；默认 40%,60%,80%</p>
+                  </div>
+                  <div class="ai-field">
+                    <label for="ai-set-dream-days">dream 间隔（天）</label>
+                    <input type="number" id="ai-set-dream-days" min="0" step="1" placeholder="默认 7">
+                    <p class="dim ai-set-hint">开启 dream 后两次自动整理记忆的最短间隔；0 = 每个新会话都整理，默认 7</p>
+                  </div>
+                  <div class="ai-field">
+                    <label for="ai-set-max-conv-min">单次对话最大时长（分钟）</label>
+                    <input type="number" id="ai-set-max-conv-min" min="0" step="1" placeholder="默认 120（2 小时）">
+                    <p class="dim ai-set-hint">达到时长会自动停止当前对话；0 = 不限制</p>
+                  </div>
+                </div>
+              </section>
+
+              <section class="ai-set-sec" id="ai-set-sec-scope">
+                <h4>指令与监视</h4>
+                <div class="ai-field">
+                  <label for="ai-set-instructions">额外指令文件（每行一个路径或通配）</label>
+                  <textarea id="ai-set-instructions" rows="3" placeholder="例如：docs/规范.md 与 .cursor/rules/*.md，各占一行" spellcheck="false"></textarea>
+                </div>
+                <div class="ai-field">
+                  <label for="ai-set-watcher-ignore">文件监视忽略（每行一个 glob）</label>
+                  <textarea id="ai-set-watcher-ignore" rows="3" placeholder="例如：node_modules/** 与 build/**，各占一行" spellcheck="false"></textarea>
+                </div>
+                <div class="ai-field">
+                  <label for="ai-set-skill-paths">额外技能目录（每行一个）</label>
+                  <textarea id="ai-set-skill-paths" rows="2" placeholder="例如：D:/我的技能" spellcheck="false"></textarea>
+                </div>
+              </section>
+
+              <section class="ai-set-sec" id="ai-set-sec-advanced">
+                <h4>MCP 与高级</h4>
+                <div class="ai-field">
+                  <label for="ai-set-mcp" class="ai-label-with-info"><span>MCP 服务器</span><button type="button" class="ai-info-btn" id="btn-ai-mcp-rules" title="MCP 配置规则" aria-label="MCP 配置规则"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.6" r="1" fill="currentColor" stroke="none"/></svg></button></label>
+                  <textarea id="ai-set-mcp" rows="4" spellcheck="false" placeholder='{"filesystem": {"type": "local", "command": ["npx", "-y", "@modelcontextprotocol/server-filesystem", "D:/x"], "enabled": true}}'></textarea>
+                </div>
+                <div class="ai-grid-2">
+                  <div class="ai-field">
+                    <label for="ai-set-log-level">日志级别</label>
+                    <select id="ai-set-log-level">
+                      <option value="">默认</option>
+                      <option value="DEBUG">DEBUG</option>
+                      <option value="INFO">INFO</option>
+                      <option value="WARN">WARN</option>
+                      <option value="ERROR">ERROR</option>
+                    </select>
+                  </div>
+                  <div class="ai-field">
+                    <label for="ai-set-snapshot">文件快照（可回滚 AI 改动）</label>
+                    <select id="ai-set-snapshot">
+                      <option value="">默认开启</option>
+                      <option value="true">开启</option>
+                      <option value="false">关闭</option>
+                    </select>
+                  </div>
+                  <div class="ai-field">
+                    <label for="ai-set-formatter">代码格式化器</label>
+                    <select id="ai-set-formatter">
+                      <option value="">默认 · 引擎自带</option>
+                      <option value="false">全部关闭</option>
+                      <option value="true">全部开启</option>
+                    </select>
+                  </div>
+                  <div class="ai-field">
+                    <label for="ai-set-lsp">语言服务（LSP）</label>
+                    <select id="ai-set-lsp">
+                      <option value="">默认 · 引擎自带</option>
+                      <option value="false">全部关闭</option>
+                      <option value="true">全部开启</option>
+                    </select>
+                  </div>
+                  <div class="ai-field">
+                    <label for="ai-set-retry">请求重试次数</label>
+                    <input type="number" id="ai-set-retry" min="0" max="100" step="1" placeholder="留空 = 引擎默认">
+                  </div>
+                  <div class="ai-field">
+                    <label for="ai-set-provider-timeout">当前厂商请求超时（毫秒）</label>
+                    <input type="number" id="ai-set-provider-timeout" min="0" step="1000" placeholder="留空 = 引擎默认 300000">
+                  </div>
+                  <div class="ai-field">
+                    <label for="ai-set-plugins">插件（每行一个 npm 包名）</label>
+                    <textarea id="ai-set-plugins" rows="2" placeholder="例如：mimocode-helicone-session" spellcheck="false"></textarea>
+                  </div>
+                </div>
+                <div class="ai-field">
+                  <div class="ai-inline-head">
+                    <label>引擎当前的有效配置（只读）</label>
+                    <button class="btn small ghost" id="btn-ai-config-refresh">读取 / 刷新</button>
+                  </div>
+                  <pre class="ai-config-dump mono" id="ai-set-config-dump">（点「读取 / 刷新」看引擎现在真正在用的配置）</pre>
+                </div>
+              </section>
+
+              <section class="ai-set-sec" id="ai-set-sec-skills">
+                <h4>技能</h4>
+                <div class="ai-set-skills" id="ai-set-skills"></div>
+              </section>
+
+              <section class="ai-set-sec" id="ai-set-sec-proj">
+                <h4>当前项目约束</h4>
+                <textarea id="ai-set-proj-constraints" rows="4" placeholder="例如：不修改sdkconfig，注意大内存的程序放PSRAM，原理图忽略xxxx"></textarea>
+                <p class="dim ai-set-hint" id="ai-set-proj-name"></p>
+                <p class="dim ai-set-hint" id="ai-set-proj-ws"></p>
+              </section>
+
+              <section class="ai-set-sec" id="ai-set-sec-global">
+                <h4>全局约束</h4>
+                <textarea id="ai-set-global-constraints" rows="4" placeholder="对所有项目都生效的约束…"></textarea>
+                <p class="dim ai-set-hint" id="ai-set-global-file"></p>
+              </section>
+
+              <section class="ai-set-sec" id="ai-set-sec-ws">
+                <h4>项目工作区</h4>
+                <label class="cb-row" for="ai-set-proj-ws-toggle">
+                  <input type="checkbox" id="ai-set-proj-ws-toggle">
+                  <span>建立记忆文件夹</span>
+                </label>
+                <label class="cb-row" for="ai-set-proj-ws-files">
+                  <input type="checkbox" id="ai-set-proj-ws-files">
+                  <span>自动把项目内所有文件路径给 AI</span>
+                </label>
+              </section>
+            </div>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- 右侧 AI 窗口（独立的一份：#sidebar-ai 的克隆在启动时挂进来，两边内容完全一致）。
+           点 AI 顶栏 ⇄ 是在另一侧「复制一份窗口」（新窗口自动新建对话），不是把左栏那块搬过来。 -->
+      <div id="ai-splitter" class="splitter hidden" title="拖动调整 AI 栏宽度"></div>
+      <aside id="sidebar-ai-right" class="hidden" data-ai-side="right"></aside>
+    </div>
+
+    <!-- floating schematic/PCB viewer (draggable + resizable) -->
+    <div id="float-viewer" class="float-viewer hidden">
+      <div class="float-header">
+        <span id="float-title" class="float-title">图纸</span>
+        <div class="float-actions">
+          <button class="win-btn tiny" id="float-ai" title="用侧栏 AI 分析这张图纸（内置 kicad-sch-pcb 技能）">AI 分析</button>
+          <button class="win-btn tiny" id="float-close" title="关闭">✕</button>
+        </div>
+      </div>
+      <div id="float-body" class="float-body hw-preview zoomable"></div>
+    </div>
+
+    <div id="drag-shield" class="hidden"></div>
+    <div id="toast-host"></div>
+
+    <!-- KiCad project file browser modal -->
+    <div id="hw-modal" class="modal hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="hw-modal-title">KiCad 工程</h2>
+          <button class="icon-btn" id="btn-hw-modal-close" title="关闭">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="modal-side">
+            <div class="side-label">工程文件树</div>
+            <ul id="hw-modal-tree" class="file-tree"></ul>
+          </div>
+          <div class="modal-main">
+            <div class="side-label">快速列表</div>
+            <div class="side-label">原理图</div>
+            <ul id="hw-modal-sheets" class="doc-list"></ul>
+            <div class="side-label">PCB</div>
+            <ul id="hw-modal-pcbs" class="doc-list"></ul>
+            <div class="side-label">工程</div>
+            <ul id="hw-modal-pro" class="doc-list"></ul>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn ghost" id="btn-hw-modal-reveal">在资源管理器中打开</button>
+          <button class="btn" id="btn-hw-modal-close2">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- AI 附件：大弹窗（2026-11-25「做成大弹窗的形式，不同内容分页显示，文件需要预览」）：
+         五组各一页（原理图 / PCB / 软件工程 / 串口助手保存 / 调试界面保存），左列表右预览 -->
+    <div id="ai-attach-modal" class="modal hidden">
+      <div class="modal-card attach-card">
+        <div class="modal-header">
+          <h2 id="ai-attach-title">添加文件</h2>
+          <button class="icon-btn" id="btn-ai-attach-close" title="关闭">×</button>
+        </div>
+        <div class="ai-attach-tabs" id="ai-attach-tabs"></div>
+        <div class="modal-body">
+          <div class="modal-side ai-attach-list" id="ai-attach-list"></div>
+          <div class="modal-main ai-attach-preview" id="ai-attach-preview"></div>
+        </div>
+        <div class="modal-footer">
+          <span class="ai-attach-count" id="ai-attach-count"></span>
+          <button class="btn ghost" id="btn-ai-attach-clear">清空</button>
+          <button class="btn" id="btn-ai-attach-done">完成</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 框选批次 chip 点击后的局部原理图/PCB 弹窗（2026-12-14） -->
+    <div id="hw-box-modal" class="modal hidden">
+      <div class="modal-card hw-box-card">
+        <div class="modal-header">
+          <h2 id="hw-box-title"></h2>
+          <button class="icon-btn" id="btn-hw-box-close" title="关闭">×</button>
+        </div>
+        <div class="hw-box-body">
+          <div id="hw-box-preview" class="hw-box-preview"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- AI 解析原理图+PCB：① 介绍设备 ② 解析中 ③ 审阅结果 ④ 描述词设置 -->
+    <div id="ai-parse-modal" class="modal hidden">
+      <div class="modal-card ai-parse-card">
+        <div class="modal-header">
+          <h2 id="ai-parse-title">AI 解析原理图 + PCB</h2>
+          <button class="icon-btn" id="btn-ai-parse-close" title="关闭">×</button>
+        </div>
+
+        <div class="modal-body ai-parse-body" id="ai-parse-sec-intro">
+          <div class="ai-parse-main">
+            <div class="side-label">先介绍一下这个设备（AI 会结合下面的原理图/PCB 摘要一起分析）</div>
+            <textarea id="ai-parse-desc" rows="6" placeholder="例如：这是一块水箱水质监测板，主控 ESP32，带 RS485 接传感器、LoRa 上报、锂电池供电…"></textarea>
+            <div class="form-sub" id="ai-parse-files">即将解析：读取硬件工程里的原理图与 PCB</div>
+            <div class="ai-parse-hint">解析会读取硬件工程里的 <span class="mono">.kicad_sch</span> / <span class="mono">.kicad_pcb</span>，结果写入 <span class="mono">EProjectData/AIAnalysis/</span>（与调试数据分开存放，AI 工作区可直接读取）。</div>
+          </div>
+        </div>
+
+        <div class="modal-body ai-parse-body hidden" id="ai-parse-sec-run">
+          <div class="ai-parse-main">
+            <div class="side-label">正在解析…</div>
+            <ul class="ai-parse-log" id="ai-parse-log"></ul>
+            <div class="form-sub">原理图/PCB 的引脚与网络由本地解析得出；器件手册会联网检索，找不到会明确标注。</div>
+          </div>
+        </div>
+
+        <div class="modal-body ai-parse-body hidden" id="ai-parse-sec-result">
+          <div class="modal-side">
+            <div class="side-label">解析结果</div>
+            <div class="ai-parse-sum" id="ai-parse-sum"></div>
+            <div class="side-label">手册</div>
+            <ul class="doc-list" id="ai-parse-manuals"></ul>
+          </div>
+          <div class="modal-main ai-parse-md" id="ai-parse-md"></div>
+        </div>
+
+        <div class="modal-body ai-parse-body hidden" id="ai-parse-sec-set">
+          <div class="ai-parse-main">
+            <!-- 用户 2026-09-28：上面那行「用户描述词（每次解析都会附带给 AI）」不要；
+                 手册开关也不要括号里的说明 -->
+            <textarea id="ai-parse-extra" rows="5" placeholder="例如：重点说明 RS485 与外设控制；引脚命名按原理图层次标签；软件是 MicroPython…"></textarea>
+            <label class="ai-parse-check"><input type="checkbox" id="ai-parse-download" checked /> 联网查找并下载器件技术手册</label>
+            <div class="form-sub" id="ai-parse-set-state"></div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button class="btn ghost" id="btn-ai-parse-reveal">打开结果文件夹</button>
+          <span class="ai-parse-spacer"></span>
+          <button class="btn" id="btn-ai-parse-cancel">取消</button>
+          <button class="btn primary" id="btn-ai-parse-go">开始解析</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="quick-open" class="hidden">
+      <div class="quick-panel">
+        <input id="quick-input" placeholder="跳转项目…" />
+        <div id="quick-list" class="quick-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI 窗口弹窗（2026-12-14）：左侧项目+对话预览，右侧把当前 AI 面板移进来；大小与添加文件弹窗一致 -->
+  <div id="ai-pop-overlay" class="ai-pop-overlay hidden" role="dialog" aria-label="AI 窗口">
+    <div class="ai-pop-card">
+      <div class="ai-pop-head">
+        <span class="ai-pop-title">由开源引擎MiMo-Code驱动</span>
+        <span class="ai-dot" id="ai-pop-dot" data-state="off" title="AI 引擎未启动"></span>
+        <button class="icon-btn ai-icon" id="btn-ai-pop-settings" title="AI 设置" aria-label="AI 设置"><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96a7.03 7.03 0 00-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1112 8.4a3.6 3.6 0 010 7.2z"/></svg></button>
+        <button class="icon-btn ai-icon" id="btn-ai-pop-close" title="关闭 AI 窗口" aria-label="关闭 AI 窗口">✕</button>
+      </div>
+      <div class="ai-pop-main">
+        <aside class="ai-pop-side">
+          <div class="ai-pop-list" id="ai-pop-projects"></div>
+        </aside>
+        <div class="ai-pop-host" id="ai-pop-host"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI 设置：在 AI 弹窗上面再叠一层稍微小一圈的独立窗口（参考 MimoDesktop 布局：左导航 + 右卡片） -->
+  <div id="ai-pop-set-overlay" class="ai-pop-set-overlay hidden" role="dialog" aria-label="AI 设置">
+    <div class="ai-pop-set-card">
+      <aside class="ai-pop-set-side">
+        <div class="ai-pop-set-side-title">设置</div>
+        <div class="ai-pop-set-search">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="ai-pop-set-search" type="search" placeholder="搜索设置" spellcheck="false" autocomplete="off">
+        </div>
+        <div class="ai-pop-set-nav" id="ai-pop-set-nav">
+          <div class="ai-pop-set-group">对话</div>
+          <button type="button" class="ai-pop-set-item active" data-cat="model">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg>
+            <span>模型</span>
+          </button>
+          <button type="button" class="ai-pop-set-item" data-cat="tools">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
+            <span>工具与权限</span>
+          </button>
+          <button type="button" class="ai-pop-set-item" data-cat="context">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/></svg>
+            <span>上下文与记忆</span>
+          </button>
+          <button type="button" class="ai-pop-set-item" data-cat="scope">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            <span>指令与监视</span>
+          </button>
+          <div class="ai-pop-set-group">功能</div>
+          <button type="button" class="ai-pop-set-item" data-cat="skills">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3h7v7M21 3l-9 9"/><path d="M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5"/></svg>
+            <span>技能</span>
+          </button>
+          <button type="button" class="ai-pop-set-item" data-cat="advanced">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
+            <span>MCP 与高级</span>
+          </button>
+          <div class="ai-pop-set-group">项目</div>
+          <button type="button" class="ai-pop-set-item" data-cat="proj">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            <span>当前项目</span>
+          </button>
+          <button type="button" class="ai-pop-set-item" data-cat="global">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+            <span>全局约束</span>
+          </button>
+        </div>
+      </aside>
+      <section class="ai-pop-set-content">
+        <div class="ai-pop-set-content-head">
+          <h2 id="ai-pop-set-heading">模型</h2>
+          <button type="button" class="ai-pop-set-close" id="btn-ai-pop-set-close" title="关闭" aria-label="关闭">✕</button>
+        </div>
+        <div class="ai-pop-set-scroll">
+          <div class="ai-pop-set-host" id="ai-pop-set-host"></div>
+        </div>
+        <div class="ai-pop-set-foot">
+          <span class="ai-pop-set-foot-hint" id="ai-pop-set-hint">修改后点保存生效</span>
+          <button type="button" class="btn small primary ai-pop-set-save" id="btn-ai-pop-set-save">保存</button>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- EProject 设置弹窗（2026-12-16 用户）：改成和 AI 设置一样的独立弹窗（左导航 + 右卡片，只点 X 关闭） -->
+  <div id="ep-pop-set-overlay" class="ai-pop-set-overlay ep-pop-set-overlay hidden" role="dialog" aria-label="设置">
+    <div class="ai-pop-set-card">
+      <aside class="ai-pop-set-side">
+        <div class="ai-pop-set-side-title">设置</div>
+        <div class="ai-pop-set-search">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="ep-pop-set-search" type="search" placeholder="搜索设置" spellcheck="false" autocomplete="off">
+        </div>
+        <div class="ai-pop-set-nav" id="ep-pop-set-nav">
+          <div class="ai-pop-set-group">常规</div>
+          <button type="button" class="ai-pop-set-item active" data-cat="lang">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+            <span>语言</span>
+          </button>
+          <button type="button" class="ai-pop-set-item" data-cat="shortcuts">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M9 13h6M8 17h8"/></svg>
+            <span>快捷键</span>
+          </button>
+          <button type="button" class="ai-pop-set-item" data-cat="appearance">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1 0-4h4a5 5 0 0 0 5-5 4 4 0 0 0-4-4Z"/><circle cx="7.5" cy="10.5" r="1"/><circle cx="10.5" cy="6.5" r="1"/><circle cx="15" cy="7" r="1"/></svg>
+            <span>外观</span>
+          </button>
+          <div class="ai-pop-set-group">工具</div>
+          <button type="button" class="ai-pop-set-item" data-cat="tools">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4 2.6-2.6Z"/></svg>
+            <span>内置工具</span>
+          </button>
+          <button type="button" class="ai-pop-set-item" data-cat="ext">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3h7v7M21 3l-9 9"/><path d="M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5"/></svg>
+            <span>扩展</span>
+          </button>
+          <div class="ai-pop-set-group">其他</div>
+          <button type="button" class="ai-pop-set-item" data-cat="about">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.6" r="1" fill="currentColor" stroke="none"/></svg>
+            <span>关于</span>
+          </button>
+        </div>
+      </aside>
+      <section class="ai-pop-set-content">
+        <div class="ai-pop-set-content-head">
+          <h2 id="ep-pop-set-heading">语言</h2>
+          <button type="button" class="ai-pop-set-close" id="btn-ep-pop-set-close" title="关闭" aria-label="关闭">✕</button>
+        </div>
+        <div class="ai-pop-set-scroll">
+          <div class="ai-pop-set-host ep-set-host" id="ep-pop-set-host">
+            <div class="form-wrap">
+            <fieldset data-ep-sec="lang">
+              <div class="ep-sec-title">语言</div>
+              <div class="form-grid">
+                <label>EProject 界面语言
+                  <select id="set-ui-lang">
+                    <option value="zh">简体中文</option>
+                    <option value="en">English</option>
+                  </select>
+                </label>
+                <label>VSCodium 语言
+                  <select id="set-vscode-lang">
+                    <option value="zh-cn">简体中文</option>
+                    <option value="en">English</option>
+                  </select>
+                </label>
+              </div>
+            </fieldset>
+            <fieldset data-ep-sec="shortcuts">
+              <div class="ep-sec-title">快捷键</div>
+              <div class="form-grid" id="sc-rows"></div>
+              <div class="form-grid sc-mode-row">
+                <label class="span2">硬件区切换方式
+                  <select id="set-hw-shortcut-mode">
+                    <option value="toggle">PCB ↔ 原理图</option>
+                    <option value="cycle">按列表顺序</option>
+                  </select>
+                </label>
+              </div>
+              <div class="form-actions">
+                <button class="btn" id="btn-sc-reset">清空</button>
+              </div>
+            </fieldset>
+            <fieldset data-ep-sec="appearance">
+              <div class="ep-sec-title">外观</div>
+              <div class="form-grid">
+                <label class="span2">VSCodium 主题
+                  <select id="set-vscode-theme"></select>
+                </label>
+                <label class="span2">KiCad 图纸主题
+                  <select id="set-kicad-theme"></select>
+                </label>
+                <label class="span2">硬件区背景
+                  <select id="set-hw-backdrop">
+                    <option value="dark">深色</option>
+                    <option value="light">浅色</option>
+                  </select>
+                </label>
+                <!-- 2026-10-11 用户：「删掉性能的框，把核显加速放到外观栏里去」+「强制用编译版，不需要选项」
+                     → 原「性能」fieldset 整段删除；核显加速挪到「外观」结尾；AI 引擎形态不再给选项（永远编译版）。 -->
+                <label class="span2 cb-row">
+                  <input type="checkbox" id="set-gpu-accel">
+                  <span>核显加速</span>
+                </label>
+              </div>
+            </fieldset>
+            <fieldset data-ep-sec="tools">
+              <div class="ep-sec-title">内置工具</div>
+              <!-- 2026-10-11 用户第 2 轮：①「不需要显示 .exe」→ 删掉「KiCad · kicad.exe」那一行；
+                   ②「选择本地的按钮放在安装目录的路径里面，变成『浏览』」→ 按钮挪进安装目录那行（path-row）；
+                   ③「选择文件夹后自动查询文件夹内的 .exe」→ 主进程在选中目录（或它的上一级）里找 bin/kicad-cli。 -->
+              <div class="form-grid">
+                <label class="span2"><span class="lbl">KiCad 安装目录
+                  <span class="ai-dot" id="ro-kicad-dot" data-state="off" title="未测试"></span>
+                </span>
+                  <div class="path-row">
+                    <code id="ro-kicad-root" class="mono">—</code>
+                    <button class="btn" id="btn-browse-kicad">浏览</button>
+                  </div>
+                </label>
+                <label class="span2"><span class="lbl">VSCodium 工作台
+                  <span class="ai-dot" id="ro-vscode-dot" data-state="off" title="未测试"></span>
+                </span>
+                  <div class="path-row">
+                    <code id="ro-vscodium" class="mono">—</code>
+                    <!-- 2026-12-13 用户：测试按钮放到和上方「浏览」一样的位置，大小/宽度一致 -->
+                    <button class="btn" id="btn-tools-test">测试</button>
+                  </div>
+                </label>
+              </div>
+              <!-- 2026-10-11 用户：「重新检测改成测试，测试是否有效，测试状态用灰色红色绿色小球来表示」
+                   → 按钮 = 测试（真跑 kicad-cli version + 探工作台 URL）；两行标签右侧各一枚 .ai-dot
+                   （灰=未测 / 黄=测试中 / 绿=有效 / 红=无效，配色沿用 AI 状态球那套）。
+                   2026-10-25 用户：「不迁移 kicad 依赖，以后都只能选本机的 kicad」→ 删掉「恢复内置」
+                   按钮（没有内置那份了），KiCad 只有「浏览」选本机安装这一条路。 -->
+            </fieldset>
+            <fieldset data-ep-sec="ext">
+              <div class="ep-sec-title">扩展</div>
+              <!-- 2026-10-12 用户：「在设置里增加拓展栏，审查 open vsx 和 MS 商城都有的拓展才允许导入，
+                   如果是 MS 商城独有的不允许导入」→ 扫本机 ~/.vscode/extensions，逐条查两个市场，
+                   两个都查得到的才放行；导入 = 内置工作台 profile 里建目录联接（不复制、不占空间）。
+                   审查结果缓存 7 天。列表内容由 renderer/app.js 的 renderExtList() 渲染。 -->
+              <!-- 2026-10-12 第 3 版（用户）：「共几条放在上方按钮同一行」「不要审查按钮，点击扫描自动审查」
+                   「导入和移除变成导入，按照当前勾选的导入，以前导入但现在没有勾选的直接移除」
+                   → 按钮行 = 扫描 + 保存 + 计数；行内是开关 + 名称 + id@版本 + 状态球。 -->
+              <div class="form-actions ext-toolbar">
+                <button class="btn" id="btn-ext-scan">扫描本机 VS Code 扩展</button>
+                <button class="btn" id="btn-ext-apply">保存</button>
+                <span class="ext-count" id="ext-count"></span>
+              </div>
+              <div id="ext-list" class="ext-list"></div>
+            </fieldset>
+            <fieldset data-ep-sec="about">
+              <div class="ep-sec-title">关于</div>
+              <!-- 关于：第一行只有版本号（用户 2026-10-12：「此处不要点WIN32」→ 去掉 · win32），
+                   第二行是版本发布时间（数据源 package.json 的 releaseDate）。 -->
+              <p id="about-text" class="form-sub"></p>
+              <p id="about-release" class="form-sub"></p>
+            </fieldset>
+            </div>
+          </div>
+        </div>
+        <div class="ai-pop-set-foot">
+          <span class="ai-pop-set-foot-hint">修改后点保存生效</span>
+          <button type="button" class="btn small primary ai-pop-set-save" id="btn-ep-pop-set-save">保存</button>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Monaco AMD loader (local node_modules) -->
+  <!-- software editing is 100% VSCodium workbench — no Monaco loader -->
+  <script src="i18n.js"></script>
+  <script src="app.js"></script>
+  <!-- 调试上位机（Zookee 串口 / Scopy M2K）：独立文件，避免继续撑大 app.js -->
+  <script src="fsel.js"></script>
+  <script src="debug.js"></script>
+  <!-- 串口终端（日志页改造，2026-11-25）：复用调试页的串口链路（eproject.debug.*） -->
+  <script src="terminal.js"></script>
+  <!-- 硬件区 AI 解析原理图/PCB：独立文件 -->
+  <script src="hwparse.js"></script>
+</body>
+</html>

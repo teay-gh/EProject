@@ -1,0 +1,22 @@
+{
+  "name": "eproject",
+  "version": "0.5.3",
+  "releaseDate": "2026-12-16",
+  "description": "EProject Beta V0.1 — KiCad shell + always-on fused VSCodium (offline web host), local KiCad install only (no bundled vendor/kicad), direct workbench bridge, sidebar AI Agent (built-in engine = Mimo-Code v0.1.18 source via bun), sidebar 调试 console (multi-device host: Zookee serial + Scopy M2K/libiio) and AI schematic/PCB analysis for the hardware pane",
+  "main": "main.js",
+  "author": "EEEPro",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "start:bat": "start.bat",
+    "postinstall": "node scripts/prepare-vscodium.js",
+    "prepare-vscodium": "node scripts/prepare-vscodium.js",
+    "mimo:check": "node scripts/mimo-patch.js --check",
+    "mimo:patch": "node scripts/mimo-patch.js --apply",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "electron": "33.4.11"
+  }
+}

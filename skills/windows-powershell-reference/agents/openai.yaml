@@ -1,0 +1,4 @@
+interface:
+  display_name: "Windows PowerShell Reference"
+  short_description: "Offline reference for PowerShell 5.1 and 7.6"
+  default_prompt: "Use $windows-powershell-reference to check Windows PowerShell 5.1 syntax, with a minimal example and official documentation sources."
