@@ -1,0 +1,939 @@
+import { Effect, Deferred, Context, Fiber, Layer, Scope, Cause, Exit } from "effect"
+import { ActorExecution, type Execution } from "./execution"
+import { makeTerminalNotifier } from "./notification"
+import type { SessionID, MessageID } from "@/session/schema"
+import type { ProviderID, ModelID } from "@/provider/schema"
+import type { Tool as AITool, ModelMessage } from "ai"
+import { Session } from "@/session"
+import { SessionPrompt } from "@/session/prompt"
+import { SessionRunState } from "@/session/run-state"
+import { ActorRegistry } from "@/actor/registry"
+import { TaskRegistry } from "@/task/registry"
+import { Agent } from "@/agent/agent"
+import { Permission } from "@/permission"
+import type { SpawnMode, ContextMode, ToolWhitelist, Lifecycle } from "@/actor/schema"
+import { runTurn } from "@/actor/turn"
+import { spawnRef } from "@/actor/spawn-ref"
+import { Bus } from "@/bus"
+import { MessageV2 } from "@/session/message-v2"
+import { SessionRetry } from "@/session/retry"
+import { Inbox } from "@/inbox"
+import { Plugin, HookEvent } from "@/plugin"
+import { parseReturnHeader, type ReturnStatus } from "./return-header"
+import { Log } from "@/util"
+import { Instance, type InstanceContext } from "@/project/instance"
+import { InstanceRef } from "@/effect/instance-ref"
+import { inboxControllerRef } from "@/inbox"
+import type { AdmissionGuard } from "@/inbox/controller"
+
+const log = Log.create({ service: "actor.spawn" })
+
+/**
+ * Cap on preStop ReAct re-entries per spawn — prevents infinite loops.
+ * TODO: lift to mimocode.json config (e.g. actor.maxPreReact) and add per-hook
+ * `maxContinue` clamp at registration. Plan: platform cap = hard ceiling, hook
+ * cap may only narrow, never widen. See spec Future work.
+ */
+export const MAX_PRE_REACT = 3
+/** Cap on postStop ReAct re-entries per spawn. See MAX_PRE_REACT TODO. */
+export const MAX_POST_REACT = 3
+const RETURN_FORMAT_INSTRUCTION = `
+
+---
+
+## Return format (required)
+
+Your FINAL assistant message — what the spawning agent will receive — MUST start with this header block:
+
+  **Status**: success | partial | failed | blocked
+  **Summary**: <one sentence describing what happened>
+
+After the header, include the actual deliverable (whatever the task asked for in its prompt).
+
+If applicable, also include below the deliverable:
+
+  **Files touched**: <comma-separated paths or "(none)">
+  **Findings worth promoting**: <bullet list of cross-task transferable facts; "(none)" if just routine work>
+
+This format lets the spawning agent and the checkpoint writer extract your progress without parsing free-form prose. Do NOT precede the header with an introduction — your final message must start with "**Status**:".
+`
+
+export interface ForkContext {
+  readonly system: string[]
+  /**
+   * Tool schema as parent would emit at watermark, captured for invariant
+   * verification only. NOT consumed by fork's runLoop for the actual LLM
+   * request — that uses `resolveTools(forkAgent)` for executable tools with
+   * dispatch closures. Schema parity is currently enforced because
+   * checkpoint-writer has no `toolAllowlist` (Task 2.6); both paths call
+   * `registry.tools` with equivalent agent inputs and produce identical
+   * schemas. If `toolAllowlist` is ever re-added, this field would still
+   * snapshot parent's schema while the runtime tools would diverge, silently
+   * breaking cache parity. Test guard: `test/agent/agent.test.ts` asserts
+   * `cp.toolAllowlist === undefined` for checkpoint-writer.
+   */
+  readonly tools: Record<string, AITool>
+  /**
+   * Parent agent's permission ruleset, captured at spawn. The fork evaluates
+   * permissions and filters its LLM-visible tool list against THIS (the parent's)
+   * ruleset rather than the checkpoint-writer agent's own — restoring prompt-cache
+   * tool-visibility parity with the parent and keeping permission semantics
+   * consistent with the captor. Memory-tree writes are still governed by
+   * memory-path-guard (see askEditUnlessMemory), so an inherited `edit:deny`
+   * does not block the writer's own checkpoint files.
+   */
+  readonly parentPermission: Permission.Ruleset
+  readonly inheritedMessages: ModelMessage[]
+  /**
+   * Boundary marker — the last main-slice message id at spawn. Used by fork's
+   * runLoop to filter ownNew messages (belt-and-braces alongside the agent_id
+   * check; agent_id is sufficient on its own, watermark is the documentary
+   * anchor). NEVER use this for slicing inheritedMessages — inheritedMessages
+   * is captured as a complete snapshot at spawn time.
+   * See docs/superpowers/specs/2026-05-26-fork-agent-prefix-cache-design.md
+   */
+  readonly watermarkMsgID: MessageID
+  readonly model: { providerID: ProviderID; modelID: ModelID }
+}
+
+export type AgentOutcome =
+  | {
+      status: "success"
+      finalText?: string
+      // Structured-output (json_schema) result — when the spawn requested a
+      // format, the validated object is surfaced here and takes precedence over
+      // finalText (DW spec P3).
+      structured?: unknown
+      // Subagent's self-reported header status (parsed from finalText).
+      reportedStatus?: ReturnStatus
+      reportedSummary?: string
+      warnings?: string[]
+    }
+  | { status: "failure"; error: string; failure?: FailureInfo; finalText?: string; structured?: unknown }
+  | { status: "cancelled" }
+
+/**
+ * Coarse, provider-agnostic category of a settled failure. Deliberately small:
+ * a consumer needs to answer "will this recur identically?", not to know which
+ * provider spelled which body which way. The provider-specific taxonomy has
+ * already been collapsed upstream by MessageV2.fromError, which runs
+ * ProviderError.parseAPICallError / isOverflow / isOpenAiErrorRetryable.
+ */
+export type FailureKind = "transient" | "overflow" | "auth" | "aborted" | "other"
+
+/**
+ * Classification carried on a `failure` outcome so a consumer can branch without
+ * string-matching `error`.
+ *
+ * PRESENT only when the failure came from a settled assistant error — i.e. the
+ * child's turn ran and persisted a normalized named error. ABSENT when the work
+ * fiber failed some other way (a defect during teardown, or a hand-built outcome
+ * such as checkpoint's "timeout"): there is no provider taxonomy to report and
+ * asserting one would be a lie. Read it with truthiness / `== null`, never
+ * `=== undefined` (AGENTS.md, "Reading a nullable column").
+ *
+ * `retryable` means "belonged to the retryable class", NOT "please retry". The
+ * child's LLM calls already run through SessionRetry's ladder (session/retry.ts,
+ * consumed by session/llm.ts and session/processor.ts), so any failure reaching
+ * a consumer is ALREADY post-retry.
+ */
+export interface FailureInfo {
+  readonly kind: FailureKind
+  readonly retryable: boolean
+  /** The persisted NamedError name, e.g. "APIError" / "ContextOverflowError". */
+  readonly name: string
+}
+
+/**
+ * Classify a settled assistant error where the typed error still exists.
+ *
+ * Reuses SessionRetry.retryable as the retryability oracle rather than adding a
+ * taxonomy: its input type IS this data shape (`Err` === `NamedError.toObject()`)
+ * and it already folds in isRetryableTransientError plus every 429 / 5xx / quota
+ * special case. `kind` is then read off the named-error identity, which is what
+ * MessageV2.fromError derived from ProviderError.parseAPICallError.
+ */
+function classifyAssistantError(err: SessionRetry.Err): FailureInfo {
+  // Truthiness, not `!== undefined`: retryable() returns a status *message*, and
+  // an empty one is not a usable retry signal.
+  const retryable = !!SessionRetry.retryable(err)
+  // 401/403 read off the statusCode ProviderError.parseAPICallError already
+  // extracted — not a new taxonomy and not a re-parse of prose. MessageV2.AuthError
+  // ("ProviderAuthError") only covers a MISSING key (LoadAPIKeyError); a rejected
+  // one arrives as an APIError, and both are the same thing to a consumer.
+  const status = MessageV2.APIError.isInstance(err) ? err.data.statusCode : undefined
+  const kind: FailureKind = MessageV2.ContextOverflowError.isInstance(err)
+    ? "overflow"
+    : MessageV2.AuthError.isInstance(err) || status === 401 || status === 403
+      ? "auth"
+      : MessageV2.AbortedError.isInstance(err)
+        ? "aborted"
+        : retryable
+          ? "transient"
+          : "other"
+  return { kind, retryable, name: err.name }
+}
+
+/**
+ * Raised by runAgentLoop when the child's turn settled with an assistant error.
+ * Exists solely to carry the classification across the Effect failure channel to
+ * forkWork's onFailure — that is the only place AgentOutcome is built, and the
+ * typed error is not reachable from there. Deliberately a plain Error subclass:
+ * Cause.pretty renders it byte-identically to `new Error(message)`, so the human
+ * `error` string is unchanged.
+ */
+class AssistantSettledError extends Error {
+  constructor(
+    message: string,
+    readonly failure: FailureInfo,
+  ) {
+    super(message)
+  }
+}
+
+export interface SpawnInput {
+  mode: SpawnMode
+  sessionID: SessionID
+  /**
+   * Parent session id when the actor runs in a child session (Axis A: checkpoint
+   * writer spawns under a child session keyed on parent_id but writes to the
+   * parent's checkpoint.md / memory.md). Hooks (actor.preStop / actor.postStop)
+   * receive this so plugins re-deriving paths from sessionID can fall back to
+   * `parentSessionID ?? sessionID` and reach the parent's artifacts.
+   *
+   * Defaults to `sessionID` inside spawnSubagent when omitted, so existing
+   * callers (peer / dream / distill / regular subagents where parent ===
+   * session) need no change.
+   */
+  parentSessionID?: SessionID
+  agentType: string
+  task: string
+  description?: string
+  context: ContextMode
+  tools: ToolWhitelist
+  model?: { providerID: ProviderID; modelID: ModelID }
+  /**
+   * Reasoning variant for the child's turns (recorded on its user messages and merged
+   * by the LLM layer). The actor tool fills it from the parent turn; omitted = none.
+   */
+  variant?: string
+  background: boolean
+  // A foreground waiter decides whether terminal delivery must be handed off.
+  notifyOnCompletion?: Deferred.Deferred<boolean>
+  parentActorID?: string
+  task_id?: string // Spec ②: bound user-task ID for postStop progress.md validation
+  // Peer-only: directory the child session runs in. When set, the child's work
+  // fiber is bound to that directory's Instance (via InstanceRef) so all its
+  // file tools / write boundary resolve against it — i.e. real isolation. A
+  // worktree is just such a directory; whether to CREATE one is the caller's
+  // policy (the session tool creates a worktree and passes its dir here). When
+  // unset, the child shares the spawner's directory.
+  cwd?: string
+  forkContext?: ForkContext // NEW
+  lifecycle?: Lifecycle
+  /**
+   * Optional structured-output format. When set to a json_schema format, the
+   * child's SessionPrompt.prompt requests structured output: the runLoop injects
+   * the StructuredOutput tool, forces toolChoice=required, and the validated
+   * object flows back via message.structured (see runAgentLoop). The validated
+   * object is surfaced on AgentOutcome.structured.
+   */
+  format?: MessageV2.OutputFormat
+  /**
+   * Fired SYNCHRONOUSLY with the freshly-allocated actorID inside the spawn
+   * Effect — right after the actor is registered, BEFORE its work fiber detaches
+   * (forkWork forks into the actor scope). Lets a caller record the child id the
+   * instant the actor exists, closing the window where an in-flight spawn would
+   * otherwise be invisible to a concurrent cancel/reclaim. The WorkflowRuntime
+   * uses this to add the id to its reclaim set before detach (MR104 #2). Best-
+   * effort: a throw is swallowed so a buggy callback can't fail the spawn. Only
+   * the subagent path invokes it (the workflow spawns subagents); spawnPeer does
+   * not — peers are not orchestrated by the workflow runtime.
+   */
+  onActorID?: (actorID: string) => void
+  /**
+   * Fired as an Effect BEFORE Fiber.join (for non-background spawns). Lets the
+   * caller emit metadata (sessionId/actorId) to the tool part state while the
+   * tool is still "running" — critical for the TUI to navigate into a running
+   * subagent. The callback receives the allocated actorID and sessionID.
+   * Swallowed on failure (best-effort, same as onActorID).
+   */
+  onReady?: (info: { actorID: string; sessionID: SessionID }) => Effect.Effect<void>
+}
+
+export interface SpawnResult {
+  actorID: string
+  sessionID: SessionID
+  outcome: Deferred.Deferred<AgentOutcome>
+}
+
+export interface Interface {
+  readonly spawn: (input: SpawnInput) => Effect.Effect<SpawnResult>
+  readonly cancel: (
+    sessionID: SessionID,
+    actorID: string,
+    mode: "graceful" | "forced",
+    guard?: AdmissionGuard,
+  ) => Effect.Effect<void>
+  readonly getForkContext: (sessionID: SessionID, actorID: string) => Effect.Effect<ForkContext | undefined>
+}
+
+export class Service extends Context.Service<Service, Interface>()("@opencode/Actor") {}
+
+export const layer = Layer.effect(
+  Service,
+  Effect.gen(function* () {
+    const session = yield* Session.Service
+    const actorReg = yield* ActorRegistry.Service
+    const agents = yield* Agent.Service
+    const sessionPrompt = yield* SessionPrompt.Service
+    const inbox = yield* Inbox.Service
+    const state = yield* SessionRunState.Service
+    const plugin = yield* Plugin.Service
+    const bus = yield* Bus.Service
+    const taskRegistry = yield* TaskRegistry.Service
+    const scope = yield* Scope.Scope
+
+    // ForkContext snapshot per actor, captured at spawn for fork agents
+    // (contextMode = "full"). Read by fork's runLoop (see prompt.ts) and
+    // cleared on terminal status; ActorExecution tracks the complete lifecycle.
+    const forkContexts = new Map<string, { execution: Execution; context: ForkContext }>()
+    const forkContextKey = (sessionID: SessionID, actorID: string) => sessionID + ":" + actorID
+    const clearForkContext = (execution: Execution) => Effect.sync(() => {
+      const key = forkContextKey(execution.sessionID, execution.actorID)
+      if (forkContexts.get(key)?.execution === execution) forkContexts.delete(key)
+    })
+
+    const executions = yield* ActorExecution.Service
+    const notifyTerminal = makeTerminalNotifier({ inbox, registry: actorReg, sessions: session })
+
+    // Real agent loop: marks the actor running, then drives a SessionPrompt.prompt
+    // turn. The user message persisted by SessionPrompt carries the actor's
+    // agentID, which the projector writes to MessageTable.agent_id — that is the
+    // load-bearing piece this primitive exists for.
+    //
+    // Returns the assistant's final text (if any) so forkWork's onSuccess can
+    // pass it to inbox.accept (notification body) and into the success Deferred.
+    const runAgentLoop = Effect.fn("Actor.runAgentLoop")(function* (input: {
+      sessionID: SessionID
+      actorID: string
+      agentType: string
+      task: string
+      task_id?: string
+      model?: { providerID: ProviderID; modelID: ModelID }
+      variant?: string
+      source: "spawn" | "hook"
+      provenance?: MessageV2.Provenance
+      format?: MessageV2.OutputFormat
+    }) {
+      const result = yield* sessionPrompt.prompt({
+        sessionID: input.sessionID,
+        agent: input.agentType,
+        agentID: input.actorID,
+        source: input.source,
+        provenance: input.provenance,
+        model: input.model,
+        ...(input.variant ? { variant: input.variant } : {}),
+        task_id: input.task_id,
+        parts: [{ type: "text", text: input.task }],
+        ...(input.format ? { format: input.format } : {}),
+      })
+      // structured output (json_schema) takes precedence over finalText: when the
+      // child produced a validated object it IS the authoritative result and the
+      // last text part (often a pre-tool-call preamble) is dropped to avoid
+      // duplicating the result downstream. See spec §5.2.
+      const info = (result as MessageV2.WithParts | undefined)?.info
+      if (info?.role === "assistant" && info.error) {
+        // Classify HERE: `info.error` is the persisted, already-normalized named
+        // error. Downstream (forkWork's onFailure) only has Cause.pretty's string,
+        // so re-deriving the class there would mean re-parsing prose.
+        return yield* Effect.fail(
+          new AssistantSettledError(`Actor assistant failed: ${info.error.name}`, classifyAssistantError(info.error)),
+        )
+      }
+      const structured = info?.role === "assistant" ? info.structured : undefined
+      const finalText =
+        structured !== undefined
+          ? undefined
+          : (result as MessageV2.WithParts | undefined)?.parts.findLast(
+              (p): p is Extract<MessageV2.Part, { type: "text" }> => p.type === "text",
+            )?.text
+      return { finalText, structured }
+    })
+
+    const forkWork = (input: {
+      execution: Execution
+      sessionID: SessionID
+      parentSessionID: SessionID
+      parentActorID?: string
+      actorID: string
+      agentType: string
+      task: string
+      description?: string
+      background: boolean
+      notifyOnCompletion?: Deferred.Deferred<boolean>
+      expectedEpoch?: number
+      model?: { providerID: ProviderID; modelID: ModelID }
+      variant?: string
+      lifecycle: "ephemeral" | "persistent"
+      actorMode: "peer" | "subagent"
+      task_id?: string
+      format?: MessageV2.OutputFormat
+      // When set, the child's work fiber runs under this InstanceContext (via
+      // InstanceRef) instead of inheriting the spawner's. Used by peers placed
+      // in their own git worktree so their tools resolve paths/write-boundary
+      // against the worktree, not the orchestrator's directory.
+      instanceRef?: InstanceContext
+    }) =>
+      Effect.gen(function* () {
+        const outcome = yield* Deferred.make<AgentOutcome>()
+        // Auto-start the bound task: spawning an actor for a task IS that task
+        // beginning work. Status transition is a structural side-effect of spawn,
+        // not a model action (the model maintains task status unreliably).
+        // `done` stays gate/model-driven. Uses parentSessionID because the task
+        // lives in the parent/main session, not a peer's child session.
+        // ignoreCause (not ignore): TaskRegistry.start raises a missing task_id as
+        // a *defect* (Effect.die), which Effect.ignore does NOT swallow — only
+        // ignoreCause does. A stale/missing task_id must never block the spawn,
+        // but log on swallow so a genuine bug in start() leaves a breadcrumb.
+        if (input.task_id) {
+          yield* taskRegistry
+            .start({ session_id: input.parentSessionID, id: input.task_id, owner: input.actorID })
+            .pipe(Effect.ignoreCause({ log: "Warn", message: `auto-start of task ${input.task_id} failed` }))
+        }
+        const notify = (
+          status: "completed" | "failed" | "cancelled",
+          extra: {
+            result?: string
+            error?: string
+            reportedStatus?: ReturnStatus
+            reportedSummary?: string
+            warnings?: string[]
+          },
+        ) => Effect.gen(function* () {
+          if (input.notifyOnCompletion && !(yield* Deferred.await(input.notifyOnCompletion))) return
+          yield* notifyTerminal({
+            ...input,
+            source: "spawn",
+            status,
+            ...extra,
+            expectedEpoch: input.execution.groupAbort ? undefined : input.expectedEpoch,
+          })
+        })
+        const warnings: string[] = []
+        let lastResult: { finalText?: string; structured?: unknown } = {}
+
+        const actorMode = input.actorMode
+
+        // Writability of THIS agent, derived from the same predicate the runtime uses to
+        // strip the Write tool (llm.ts resolveTools → Permission.disabled). Read-only agents
+        // (e.g. explore: "*":deny) → canWrite=false → postStop progress check is skipped for
+        // them (they cannot satisfy a "write the journal" nudge; their findings return via
+        // finalText). Agent-static: uses agentInfo.permission ONLY, not the session-merged
+        // ruleset resolveTools builds (merge(agent, session)). So canWrite diverges from
+        // runtime tool-stripping only under a session-level override — e.g. session "*":allow
+        // un-stripping a read-only agent's write (we skip though runtime allows), or session
+        // "*":deny on a writable agent (we nudge though runtime strips). Both are deliberately
+        // ignored: not reachable in normal usage (mimo run sets no such rule, spawn doesn't
+        // rewrite session.permission). See spec §Decision. Unknown agent → fail-open (true).
+        const forkAgentInfo = yield* agents.get(input.agentType)
+        const canWrite = forkAgentInfo ? !Permission.disabled(["write"], forkAgentInfo.permission).has("write") : true
+
+        const work = runTurn(
+          input.sessionID,
+          input.actorID,
+          Effect.gen(function* () {
+            if (input.execution.cancelled) return yield* Effect.interrupt
+            let finalText: string | undefined
+            let structured: unknown | undefined
+            let iteration = 0
+            let lastDecision:
+              | { reason: string; contributingPluginNames: string[]; contributingHookIDs: string[] }
+              | undefined
+
+            while (true) {
+              const reentryDecision = iteration > 0 ? lastDecision : undefined
+              const turn = yield* runAgentLoop({
+                ...input,
+                task: reentryDecision ? reentryDecision.reason : input.task,
+                source: reentryDecision ? "hook" : "spawn",
+                provenance: reentryDecision
+                  ? {
+                      hookPhase: "pre",
+                      hookIteration: iteration,
+                      pluginNames: reentryDecision.contributingPluginNames,
+                      hookIDs: reentryDecision.contributingHookIDs,
+                    }
+                  : undefined,
+              })
+              finalText = turn.finalText
+              structured = turn.structured
+              lastResult = turn
+
+              iteration++
+              if (iteration > MAX_PRE_REACT) {
+                yield* bus.publish(HookEvent.ReActMaxReached, {
+                  phase: "pre",
+                  actorID: input.actorID,
+                  agentType: input.agentType,
+                })
+                log.warn("actor.preStop hit MAX_PRE_REACT cap; skipping further hook checks", {
+                  actorID: input.actorID,
+                  totalTurns: iteration,
+                })
+                break
+              }
+
+              const decision = yield* plugin.triggerActorPreStop({
+                sessionID: input.sessionID,
+                parentSessionID: input.parentSessionID,
+                actorID: input.actorID,
+                parentActorID: input.parentActorID,
+                agentType: input.agentType,
+                mode: actorMode,
+                lifecycle: input.lifecycle,
+                finalText,
+                task: input.task,
+                description: input.description,
+                task_id: input.task_id,
+                iteration: iteration - 1,
+              })
+              if (!decision.continue) break
+              if (!decision.reason) break // defense-in-depth — T4 invariant guarantees this won't fire
+
+              yield* bus.publish(HookEvent.ReActReentered, {
+                phase: "pre",
+                actorID: input.actorID,
+                agentType: input.agentType,
+                iteration,
+                triggeredByPlugins: decision.contributingPluginNames,
+                reasonPreview: decision.reason.slice(0, 200),
+              })
+
+              lastDecision = {
+                reason: decision.reason,
+                contributingPluginNames: decision.contributingPluginNames,
+                contributingHookIDs: decision.contributingHookIDs,
+              }
+            }
+
+            return { finalText, structured }
+          }).pipe(
+            Effect.flatMap(({ finalText, structured }) =>
+              Effect.gen(function* () {
+                // postStop ReAct loop — keep the execution running until hooks settle.
+                // NOTE: parallel structure to preStop loop above — pre runs turn THEN checks,
+                // post checks THEN runs turn. Both give 1 (delivery) + MAX_POST_REACT re-entries.
+                // Task completion is NOT gated here: no `task done` nudge, no re-emit.
+                const deliveredText = finalText
+                let postIter = 0
+                let lastFinalText = deliveredText
+                let postReentry:
+                  | { reason: string; contributingPluginNames: string[]; contributingHookIDs: string[] }
+                  | undefined
+
+                while (true) {
+                  const decision = yield* plugin.triggerActorPostStop({
+                    sessionID: input.sessionID,
+                    parentSessionID: input.parentSessionID,
+                    actorID: input.actorID,
+                    parentActorID: input.parentActorID,
+                    agentType: input.agentType,
+                    mode: actorMode,
+                    lifecycle: input.lifecycle,
+                    finalText: lastFinalText,
+                    task: input.task,
+                    description: input.description,
+                    task_id: input.task_id,
+                    outcome: "success",
+                    iteration: postIter,
+                    canWrite,
+                  })
+
+                  if (!decision.continue) break
+                  if (!decision.reason) break // defense-in-depth
+                  if (postIter >= MAX_POST_REACT) {
+                    yield* bus.publish(HookEvent.ReActMaxReached, {
+                      phase: "post",
+                      actorID: input.actorID,
+                      agentType: input.agentType,
+                    })
+                    log.warn("actor.postStop hit MAX_POST_REACT cap; skipping further hook checks", {
+                      actorID: input.actorID,
+                      totalTurns: postIter + 1,
+                    })
+                    break
+                  }
+                  postIter++
+
+                  yield* bus.publish(HookEvent.ReActReentered, {
+                    phase: "post",
+                    actorID: input.actorID,
+                    agentType: input.agentType,
+                    iteration: postIter,
+                    triggeredByPlugins: decision.contributingPluginNames,
+                    reasonPreview: decision.reason.slice(0, 200),
+                  })
+
+                  postReentry = {
+                    reason: decision.reason,
+                    contributingPluginNames: decision.contributingPluginNames,
+                    contributingHookIDs: decision.contributingHookIDs,
+                  }
+
+                  const postExit = yield* runAgentLoop({
+                    ...input,
+                    task: postReentry.reason,
+                    source: "hook",
+                    provenance: {
+                      hookPhase: "post",
+                      hookIteration: postIter,
+                      pluginNames: postReentry.contributingPluginNames,
+                      hookIDs: postReentry.contributingHookIDs,
+                    },
+                  }).pipe(Effect.exit)
+                  if (Exit.isFailure(postExit)) {
+                    if (Cause.hasInterruptsOnly(postExit.cause)) return yield* Effect.failCause(postExit.cause)
+                    warnings.push(`postStop: ${Cause.pretty(postExit.cause)}`)
+                    break
+                  }
+                  const newTurn = postExit.value
+                  if (newTurn.finalText === undefined) break
+                  lastFinalText = newTurn.finalText
+                }
+
+                // Deliver the preserved main result. postStop may re-enter for
+                // housekeeping but must NOT replace the delivery body.
+                const parsed = parseReturnHeader(deliveredText)
+                return {
+                  status: "success" as const,
+                  ...(deliveredText !== undefined ? { finalText: deliveredText } : {}),
+                  ...(structured !== undefined ? { structured } : {}),
+                  ...(parsed.status ? { reportedStatus: parsed.status } : {}),
+                  ...(parsed.summary ? { reportedSummary: parsed.summary } : {}),
+                  ...(warnings.length ? { warnings } : {}),
+                }
+              }),
+            ),
+          ),
+          (exit) =>
+            Effect.gen(function* () {
+              if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) return undefined
+              const result = Exit.isSuccess(exit) ? exit.value : lastResult
+              if (Exit.isFailure(exit) && result.finalText === undefined && result.structured === undefined)
+                return undefined
+              const messages = yield* session.messages({ sessionID: input.sessionID, agentID: input.actorID })
+              const last = messages.findLast((message) => message.info.role === "assistant")
+              if (last?.info.role !== "assistant") return undefined
+              yield* session.updateMessage({
+                ...last.info,
+                actorResult: {
+                  finalText: result.finalText,
+                  structured: result.structured,
+                  ...(Exit.isSuccess(exit)
+                    ? { reportedStatus: exit.value.reportedStatus, reportedSummary: exit.value.reportedSummary }
+                    : {}),
+                  ...(warnings.length ? { warnings } : {}),
+                },
+              })
+              return last.info.id
+            }),
+        ).pipe(
+          Effect.provideService(ActorRegistry.Service, actorReg),
+          Effect.matchCauseEffect({
+            onSuccess: (result) =>
+              Effect.gen(function* () {
+                // The inline waiter needs the reconciled result to decide delivery;
+                // notification and release must still finish inside this execution.
+                if (input.notifyOnCompletion) yield* Deferred.succeed(outcome, result)
+                yield* notify("completed", {
+                  result:
+                    result.structured !== undefined
+                      ? JSON.stringify(result.structured)
+                      : (result.finalText ?? "(no output)"),
+                  reportedStatus: result.reportedStatus,
+                  reportedSummary: result.reportedSummary,
+                  warnings: result.warnings,
+                })
+                yield* Deferred.succeed(outcome, result)
+              }),
+            onFailure: (cause) =>
+              Effect.gen(function* () {
+                const cancelled = Cause.hasInterruptsOnly(cause)
+                const error = Cause.pretty(cause)
+                // Recover the classification runAgentLoop attached. Squash is the
+                // established idiom here (see session/prompt.ts).
+                // A failure raised anywhere else carries none, and the field stays
+                // absent rather than being guessed from `error`.
+                const squashed = Cause.squash(cause)
+                const failure = squashed instanceof AssistantSettledError ? squashed.failure : undefined
+                const result: AgentOutcome = cancelled
+                  ? { status: "cancelled" }
+                  : { status: "failure", error, ...lastResult, ...(failure ? { failure } : {}) }
+                if (input.notifyOnCompletion) yield* Deferred.succeed(outcome, result)
+                yield* notify(
+                  cancelled ? "cancelled" : "failed",
+                  cancelled
+                    ? {}
+                    : {
+                        error,
+                        result:
+                          lastResult.structured !== undefined
+                            ? JSON.stringify(lastResult.structured)
+                            : lastResult.finalText,
+                      },
+                )
+                yield* Deferred.succeed(outcome, result)
+              }),
+          }),
+          Effect.ensuring(
+            clearForkContext(input.execution).pipe(Effect.andThen(executions.release(input.execution))),
+          ),
+          Effect.uninterruptible,
+        )
+        const boundWork = input.instanceRef ? work.pipe(Effect.provideService(InstanceRef, input.instanceRef)) : work
+        const fiber = yield* executions.fork(input.execution, boundWork, scope, (cause) =>
+          clearForkContext(input.execution).pipe(Effect.andThen(
+            Deferred.succeed(outcome, { status: "failure", error: Cause.pretty(cause) }),
+          ), Effect.asVoid),
+        )
+        return { fiber, outcome }
+      })
+
+    const spawnPeer = Effect.fn("Actor.spawnPeer")(function* (input: SpawnInput, expectedEpoch?: number) {
+      // When the caller gives the child its own directory (e.g. a worktree the
+      // session tool created), bind the child's work fiber to that directory's
+      // Instance so its file tools / write boundary are isolated there. A
+      // worktree is just a directory — spawn neither knows nor cares how it was
+      // made. Best-effort: a bad/unresolvable dir falls back to the shared dir.
+      const instanceRef = input.cwd
+        ? yield* Effect.promise(() => Instance.provide({ directory: input.cwd!, fn: () => Instance.current })).pipe(
+            Effect.catch(() => Effect.succeed(undefined)),
+          )
+        : undefined
+
+      const child = yield* session.create({
+        parentID: input.sessionID,
+        contextFrom: input.context === "full" ? input.sessionID : undefined,
+        title: `${input.agentType}: ${input.task.slice(0, 40)}`,
+        ...(input.cwd ? { directory: instanceRef?.directory ?? input.cwd } : {}),
+      })
+      // peer 必须在 spawn 返回前注册，保证首次执行前也可通过 Inbox.accept 接收输入。
+      return yield* Effect.acquireUseRelease(
+        instanceRef
+          ? executions.reserve(child.id, child.id, instanceRef.directory).pipe(Effect.provideService(InstanceRef, instanceRef))
+          : executions.reserve(child.id, child.id),
+        (execution) =>
+          Effect.gen(function* () {
+            yield* actorReg.register({
+              sessionID: child.id,
+              actorID: child.id,
+              mode: "peer",
+              parentActorID: input.parentActorID,
+              agent: input.agentType,
+              description: input.description ?? input.agentType,
+              contextMode: input.context,
+              contextWatermark: undefined,
+              background: input.background,
+              lifecycle: input.lifecycle ?? "persistent",
+              tools: input.tools,
+            })
+            if (input.forkContext) {
+              forkContexts.set(forkContextKey(child.id, child.id), { execution, context: input.forkContext }) // peer's actorID === child.id
+            }
+            const { fiber, outcome } = yield* forkWork({
+              execution,
+              sessionID: child.id,
+              parentSessionID: input.sessionID,
+              parentActorID: input.parentActorID,
+              actorID: child.id,
+              agentType: input.agentType,
+              task: input.task,
+              description: input.description,
+              background: input.background,
+              notifyOnCompletion: input.notifyOnCompletion,
+              expectedEpoch,
+              model: input.model,
+              variant: input.variant,
+              lifecycle: input.lifecycle ?? "persistent",
+              actorMode: "peer",
+              task_id: input.task_id,
+              format: input.format,
+              ...(instanceRef ? { instanceRef } : {}),
+            })
+            if (!input.background) yield* Fiber.join(fiber).pipe(Effect.ignore)
+            return { actorID: child.id, sessionID: child.id, outcome }
+          }),
+        (execution) => (execution.fiber ? Effect.void : executions.release(execution)),
+      )
+    })
+
+    const spawnSubagent = Effect.fn("Actor.spawnSubagent")(function* (input: SpawnInput, expectedEpoch?: number) {
+      const actorID = yield* actorReg.allocateActorID(input.sessionID, input.agentType)
+
+      const watermark = input.context === "full" ? yield* session.lastMainMessageID(input.sessionID) : undefined
+
+      return yield* Effect.acquireUseRelease(
+        executions.reserve(input.sessionID, actorID),
+        (execution) =>
+          Effect.gen(function* () {
+            yield* actorReg.register({
+              sessionID: input.sessionID,
+              actorID,
+              mode: "subagent",
+              parentActorID: input.parentActorID,
+              agent: input.agentType,
+              description: input.description ?? input.agentType,
+              contextMode: input.context,
+              contextWatermark: watermark,
+              background: input.background,
+              lifecycle: input.lifecycle ?? "ephemeral",
+              tools: input.tools,
+            })
+
+            // The actor now EXISTS in the registry. Hand the caller its id before the
+            // work fiber detaches below, so a concurrent reclaim can see it (MR104 #2).
+            // Synchronous + best-effort: a throwing callback must not fail the spawn.
+            if (input.onActorID) yield* Effect.sync(() => input.onActorID!(actorID)).pipe(Effect.ignore)
+
+            if (input.forkContext) {
+              forkContexts.set(forkContextKey(input.sessionID, actorID), { execution, context: input.forkContext })
+            }
+
+            // Auto-inject return-format instruction for lifecycle-managed subagents.
+            // Agents with an explicit completionGate keep this behavior even when
+            // they also provide a dedicated system prompt. (completionGate only
+            // controls the Status/Summary header instruction now — there is no
+            // task-completion re-entry or incomplete-task downgrade.)
+            const agentInfo = yield* agents.get(input.agentType)
+            const gateEligible =
+              agentInfo?.mode === "subagent" &&
+              (agentInfo.completionGate === true || (!agentInfo.prompt && input.agentType !== "checkpoint-writer"))
+            const taskWithFormat = gateEligible ? input.task + RETURN_FORMAT_INSTRUCTION : input.task
+
+            const { fiber, outcome } = yield* forkWork({
+              execution,
+              sessionID: input.sessionID,
+              parentSessionID: input.parentSessionID ?? input.sessionID,
+              parentActorID: input.parentActorID,
+              actorID,
+              agentType: input.agentType,
+              task: taskWithFormat,
+              description: input.description,
+              background: input.background,
+              notifyOnCompletion: input.notifyOnCompletion,
+              expectedEpoch,
+              model: input.model,
+              variant: input.variant,
+              lifecycle: input.lifecycle ?? "ephemeral",
+              actorMode: "subagent",
+              task_id: input.task_id,
+              format: input.format,
+            })
+            if (input.onReady) yield* Effect.ignore(input.onReady({ actorID, sessionID: input.sessionID }))
+            if (!input.background) yield* Fiber.join(fiber).pipe(Effect.ignore)
+            return { actorID, sessionID: input.sessionID, outcome }
+          }),
+        (execution) => (execution.fiber ? Effect.void : executions.release(execution)),
+      )
+    })
+
+    const spawn = Effect.fn("Actor.spawn")(function* (input: SpawnInput) {
+      const tq = inboxControllerRef.current
+      // Bind delivery to the parent's epoch before any child execution can exist.
+      const expectedEpoch = tq ? yield* tq.getEpoch(input.parentSessionID ?? input.sessionID) : undefined
+      if (input.mode === "peer") return yield* spawnPeer(input, expectedEpoch)
+      return yield* spawnSubagent(input, expectedEpoch)
+    })
+
+    const cancel: (
+      sessionID: SessionID,
+      actorID: string,
+      mode: "graceful" | "forced",
+      guard?: AdmissionGuard,
+    ) => Effect.Effect<void> = Effect.fn("Actor.cancel")(function* (
+      sessionID: SessionID,
+      actorID: string,
+      mode: "graceful" | "forced",
+      guard?: AdmissionGuard,
+    ) {
+      const children = yield* actorReg.listByParent(sessionID, actorID)
+      yield* Effect.forEach(children, (c) => cancel(sessionID, c.actorID, mode, guard), {
+        concurrency: "unbounded",
+        discard: true,
+      })
+      // Authoritative execution registry first — registry status can lag
+      // (continuation acquire/attach before runTurn marks running).
+      const execution = yield* executions.current(sessionID, actorID)
+      if (execution) {
+        yield* executions.requestCancel(execution)
+        yield* state.cancelActor(sessionID, actorID)
+        yield* executions.interrupt(execution)
+        return
+      }
+      const forkContext = forkContexts.get(forkContextKey(sessionID, actorID))
+      const actor = yield* actorReg.get(sessionID, actorID)
+      // Registry-only cancel (no live ActorExecution fiber).
+      // Skip when the row is already idle (terminal already delivered) or when
+      // prior lastOutcome is already cancelled (execution-path notify won the race).
+      if (!actor || actor.status === "idle") return
+      const priorOutcome = actor.lastOutcome
+      yield* state.cancelActor(sessionID, actorID)
+      const current = yield* actorReg.get(sessionID, actorID)
+      if (current && current.status !== "idle") {
+        yield* actorReg.updateStatus(sessionID, actorID, { status: "idle", lastOutcome: "cancelled" })
+      }
+      const after = yield* actorReg.get(sessionID, actorID)
+      if (!after || after.status !== "idle" || after.lastOutcome !== "cancelled") return
+      if (priorOutcome === "cancelled") return
+      yield* notifyTerminal({ sessionID, actorID, source: "pending", status: "cancelled", ...guard })
+      if (forkContext) yield* clearForkContext(forkContext.execution)
+    })
+
+    const getForkContext = Effect.fn("Actor.getForkContext")(function* (sessionID: SessionID, actorID: string) {
+      return forkContexts.get(forkContextKey(sessionID, actorID))?.context
+    })
+
+    const impl = Service.of({ spawn, cancel, getForkContext })
+    // Late-bind the impl so SessionCheckpoint.tryStartCheckpointWriter can resolve it
+    // without forming a layer cycle. See spawn-ref.ts for rationale.
+    // Save the previous binding so the finalizer can restore it: when the same
+    // process initialises Actor.layer more than once (memo'd ManagedRuntimes,
+    // overlapping test runtimes, etc.) the inner scope's dispose must hand
+    // control back to the outer scope's impl instead of wiping the ref to
+    // `undefined` and breaking every subsequent tryStartCheckpointWriter call.
+    const prevSpawnRef = spawnRef.current
+    spawnRef.current = impl
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        if (spawnRef.current === impl) spawnRef.current = prevSpawnRef
+      }),
+    )
+    return impl
+  }),
+).pipe(Layer.provideMerge(ActorExecution.layer))
+
+// Wrapped in Layer.suspend so the cross-module `.defaultLayer` reads defer to
+// first use instead of running at module load. Without this, the
+// spawn → prompt → app-runtime import cycle hits a load order where
+// AppLayer's mergeAll runs while SessionPrompt is mid-init and throws
+// "Cannot access 'defaultLayer' before initialization", breaking every
+// it.live test harness. Same pattern session/prompt, session/checkpoint,
+// tool/registry, provider, etc. already use.
+/** App composition variant with SessionPrompt supplied by the root graph. */
+export const appLayer = Layer.suspend(() =>
+  layer.pipe(
+    Layer.provide(Session.defaultLayer),
+    Layer.provide(ActorRegistry.defaultLayer),
+    Layer.provide(Agent.defaultLayer),
+    Layer.provide(SessionRunState.defaultLayer),
+    Layer.provide(Inbox.defaultLayer),
+    Layer.provide(Plugin.defaultLayer),
+    Layer.provide(Bus.layer),
+    Layer.provide(TaskRegistry.defaultLayer),
+  ),
+)
+
+export const defaultLayer = appLayer.pipe(Layer.provide(SessionPrompt.defaultLayer))
+
+export * as Actor from "./spawn"

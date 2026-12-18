@@ -1,0 +1,13 @@
+--- a/packages/cli/src/config/config.ts
++++ b/packages/cli/src/config/config.ts
+@@ -67,6 +67,10 @@
+   delete copy.autoshare
+   // Only the removed share transport read the enterprise endpoint.
+   delete copy.enterprise
++  // EProject compat：旧版 EProject 设置写出的 `tool.invocation_style` 与 `compose.docs`
++  // 在 v0.1.18 已移除；加载/热更新时直接忽略，免得旧配置让引擎启动失败。
++  delete copy.tool
++  delete copy.compose
+   if (isRecord(copy.compaction) && "prune" in copy.compaction) {
+     const { prune: _, ...compaction } = copy.compaction
+     copy.compaction = compaction

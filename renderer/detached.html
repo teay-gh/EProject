@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src http://127.0.0.1:* http://localhost:*;" />
+  <title>EProject</title>
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    /* 独立窗口：没有 EProject 的侧栏，整窗只有这一条「标题栏 + 内容」。
+       用户 2026-10-26：「不要上方白框，把白框和下面一栏融在一起」→ 窗口无边框，
+       这一条 .dp-bar 就是标题栏（可拖动），左侧文字，右侧收回/最小化/最大化/关闭。
+
+       用户 2026-10-26：「改成和原屏幕曲率一样的圆角，可以计算分辨率倍率的」→
+       窗口是透明底（lib/paneWindows.js transparent:true，DWM 圆角已关），圆角由页面
+       自己画：#dp-shell 的 border-radius 是 **CSS px = DIP**，自带分辨率倍率换算，
+       在任何缩放的屏上都是同一道曲率（＝主屏上的标准 8px@96dpi）。铺满第二屏时
+       padding: 0（四角照圆）；同屏独立窗口四周留 12px 透明边给阴影；最大化/全屏 → 直角。 */
+    html, body { height: 100%; }
+    /* styles.css 给 html, body 上了不透明底色（var(--bg-editor)）——html 那层会把窗口
+       四角的透明区域盖成方角（用户 2026-10-30：「窗口还是直角不是圆角」），这里必须
+       连 html 一起变透明，圆角才露得出来 */
+    html { background: transparent; }
+    body.detached { margin: 0; background: transparent; overflow: hidden; padding: 12px; }
+    body.detached.fill, body.detached.squared { padding: 0; }
+    #dp-shell {
+      position: relative; height: 100%; min-height: 0;
+      display: flex; flex-direction: column;
+      background: var(--bg-editor); border-radius: 8px; overflow: hidden;
+      box-shadow: 0 6px 28px rgba(0, 0, 0, .5);
+    }
+    body.detached.squared #dp-shell { border-radius: 0; box-shadow: none; }
+    /* 铺满第二屏时窗口贴着屏幕边，box-shadow 会从圆角切口漏进来（用户 2026-10-30：
+       「多了个角，有叠层」的那道阴影缝）→ 铺满态不要阴影（阴影只在同屏独立窗口的
+       12px 透明边里才有意义） */
+    body.detached.fill #dp-shell { box-shadow: none; }
+    .dp-bar {
+      display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 0 0 12px;
+      border-bottom: 1px solid var(--border); background: var(--bg-toolbar, #252526);
+      font-size: 12px; color: var(--text-dim); flex: 0 0 auto;
+      -webkit-app-region: drag; user-select: none; cursor: default;
+    }
+    .dp-bar button { -webkit-app-region: no-drag; }
+    .dp-bar .dp-title { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dp-bar .dp-gap { flex: 1 1 auto; }
+    /* 右侧窗口按钮组：最小化 / 最大化 / 关闭，贴右边缘排。
+       居中由 .win-btn 的 flex 负责（2026-10-26 图标不居中的修复在这里） */
+    .dp-winctl { display: flex; align-items: stretch; height: 100%; margin-left: 4px; }
+    .dp-winctl .win-btn { width: 44px; height: 100%; }
+    #dp-max .wm-restore { display: none; }
+    #dp-max.maximized .wm-max { display: none; }
+    #dp-max.maximized .wm-restore { display: block; }
+    .dp-body { position: absolute; top: 30px; left: 0; right: 0; bottom: 0; display: flex; min-height: 0; }
+    /* 预览区：一块板子时一列；页内开着「原理图 ｜ PCB」双栏时这里也是两列，各缩放各的 */
+    .dp-stage { position: relative; flex: 1; min-width: 0; display: flex; }
+    .dp-stage .hw-preview {
+      position: relative; flex: 1 1 0; min-width: 0; overflow: hidden; padding: 12px;
+      cursor: grab; touch-action: none;
+    }
+    .dp-stage .hw-preview + .hw-preview { border-left: 1px solid var(--border); }
+    .dp-stage iframe { width: 100%; height: 100%; border: 0; display: block; background: #1e1e1e; }
+    .dp-stage .placeholder { color: var(--text-dim); padding: 24px; text-align: center; }
+    /* 用户 2026-09-29：把硬件区域发送到第二屏幕后要「保持现在在 eproject 中的全部功能」
+       → 独立窗口里放的是**整条硬件区左栏**（原理图/PCB 列表、双栏、图层开关、AI 解析），
+       复用主窗口那份 .hw-side 样式，点击再转发回主窗口执行。 */
+    .dp-rail { flex: 0 0 150px; }
+    .dp-rail.hidden { display: none; }
+    /* 顶栏上的图标按钮（并排）：沿用主窗口 .icon-btn 的样子，再加「开着」的强调色 */
+    #dp-split, #dp-layers { display: none; }
+    #dp-split.show, #dp-layers.show { display: inline-flex; align-items: center; justify-content: center; }
+    #dp-split svg, #dp-layers svg { display: block; }
+    #dp-split.active, #dp-layers.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    #dp-split:disabled, #dp-layers:disabled { opacity: .45; cursor: default; }
+  </style>
+</head>
+<body class="detached bg-dark">
+  <div id="dp-shell">
+  <div class="dp-bar">
+    <span class="dp-title" id="dp-title">EProject</span>
+    <span class="dp-hint dim" id="dp-hint"></span>
+    <span class="dp-gap"></span>
+    <!-- 用户 2026-09-29：页内那个「原理图 ｜ PCB」开关挪到了硬件区顶栏、改成图标；
+         这一栏搬到独立窗口后，图标也跟着搬到这里（硬件区才有，软件区不显示） -->
+    <button class="icon-btn" id="dp-split" title="并排显示原理图与 PCB（仅「硬件」布局可用）" aria-label="并排显示原理图与 PCB"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3" y="5" width="7.4" height="14" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="13.6" y="5" width="7.4" height="14" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></button>
+    <!-- 图层设置（2026-11-29）：和主窗口同一个浮窗（左栏快照里带着），点了在这里弹/收 -->
+    <button class="icon-btn" id="dp-layers" title="图层设置" aria-label="图层设置"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3 3 7.5 12 12l9-4.5L12 3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m3 12 9 4.5L21 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="m3 16.5 9 4.5 9-4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <!-- 用户 2026-10-26：无边框窗口的标题栏按钮——右边是最小化 / 最大化 / 关闭。
+         2026-12-12 用户：「不需要收回按钮，关闭已经实现收回功能了」→ 删掉原来的「收回」下箭头。 -->
+    <div class="dp-winctl">
+      <button class="win-btn" id="dp-min" title="最小化" aria-label="最小化">—</button>
+      <button class="win-btn" id="dp-max" title="最大化" aria-label="最大化"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><g class="wm-max" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="5.52" y="5.52" width="12.97" height="12.97" rx="4"/></g><g class="wm-restore" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9.2 6.19H12.63a5.19 5.19 0 0 1 5.19 5.19v4.6"/><rect x="6.19" y="8.48" width="9.34" height="9.34" rx="2.9"/></g></svg></button>
+      <button class="win-btn close" id="dp-winclose" title="关闭" aria-label="关闭">✕</button>
+    </div>
+  </div>
+  <div class="dp-body" id="dp-body">
+    <div class="dp-rail hw-side hidden" id="dp-rail"></div>
+    <div class="dp-stage" id="dp-stage"></div>
+  </div>
+  </div><!-- /#dp-shell -->
+  <script src="i18n.js"></script>
+  <script src="detached.js"></script>
+</body>
+</html>

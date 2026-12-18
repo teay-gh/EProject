@@ -1,0 +1,23 @@
+--- a/packages/cli/src/config/paths.ts
++++ b/packages/cli/src/config/paths.ts
+@@ -33,11 +33,15 @@
+           stop: worktree,
+         })
+       : []),
+-    ...(yield* afs.up({
+-      targets: [".mimocode"],
+-      start: Global.Path.home,
+-      stop: Global.Path.home,
+-    })),
++    // EProject patch（内置 agent 的隔离）：一旦调用方设了 MIMOCODE_HOME，就说明它要一个
++    // **完全独立**的 profile，此时不再把用户机器上的 `~/.mimocode` 当配置来源读进来。
++    ...(!Flag.MIMOCODE_HOME
++      ? yield* afs.up({
++          targets: [".mimocode"],
++          start: Global.Path.home,
++          stop: Global.Path.home,
++        })
++      : []),
+     ...(Flag.MIMOCODE_CONFIG_DIR ? [Flag.MIMOCODE_CONFIG_DIR] : []),
+   ])
+ })

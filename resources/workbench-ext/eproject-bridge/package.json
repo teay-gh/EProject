@@ -1,0 +1,28 @@
+{
+  "name": "eproject-bridge",
+  "displayName": "EProject Bridge",
+  "description": "Lets the EProject shell ask the embedded workbench to open a file at a line/column and select the matched text. Local-only (127.0.0.1).",
+  "publisher": "eproject",
+  "version": "1.2.0",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": ["Other"],
+  "main": "./extension.js",
+  "activationEvents": ["*"],
+  "contributes": {
+    "commands": [
+      {
+        "command": "eproject.openAt",
+        "title": "EProject: 打开文件并定位到行/列",
+        "category": "EProject"
+      },
+      {
+        "command": "eproject.bridgeStatus",
+        "title": "EProject: 显示工作台桥状态",
+        "category": "EProject"
+      }
+    ]
+  }
+}

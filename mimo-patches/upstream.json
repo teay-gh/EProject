@@ -1,0 +1,22 @@
+{
+  "repo": "https://github.com/XiaomiMiMo/MiMo-Code",
+  "tag": "v0.1.18",
+  "commit": "c76be68bc47877aa923f20953328c97db731623d",
+  "package": "@mimo-ai/cli",
+  "version": "0.1.18",
+  "sourceDir": "Mimo-Code",
+  "patches": [
+    {
+      "id": "0001-isolation-paths",
+      "file": "0001-isolation-paths.patch",
+      "target": "packages/cli/src/config/paths.ts",
+      "description": "MIMOCODE_HOME 隔离：不再把本机 ~/.mimocode 当配置来源"
+    },
+    {
+      "id": "0002-legacy-config-compat",
+      "file": "0002-legacy-config-compat.patch",
+      "target": "packages/cli/src/config/config.ts",
+      "description": "旧配置兼容：忽略 v0.1.18 已移除的 tool / compose 键"
+    }
+  ]
+}
